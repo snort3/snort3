@@ -319,7 +319,7 @@ FTP sessions with basic fields:
 
     extractor =
     {
-        formatting = csv',
+        formatting = 'csv',
         connector = 'stdout',
         protocols =
         {
