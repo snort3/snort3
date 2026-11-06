@@ -1469,8 +1469,13 @@ static bool parse_multiple_service_packet(const uint8_t* data,
     }
 
     #define CIP_MSP_OFFSET_NUMBER_SERVICES 0
-    number_services = data[CIP_MSP_OFFSET_NUMBER_SERVICES];
+    number_services = LETOHS(&data[CIP_MSP_OFFSET_NUMBER_SERVICES]);
     data_length -= CIP_MSP_NUMBER_SERVICES_FIELD_SIZE;
+
+    if (number_services == 0)
+    {
+        return false;
+    }
 
     // Check that the offsets will fit.
     #define CIP_MSP_OFFSET_FIELD_SIZE 2
@@ -1519,6 +1524,12 @@ static bool parse_multiple_service_packet(const uint8_t* data,
         {
             uint16_t next_buffer_offset = buffer_offset + CIP_MSP_OFFSET_FIELD_SIZE;
             msp_offset_end = LETOHS(&data[next_buffer_offset]);
+        }
+
+        if (msp_offset >= original_data_length || msp_offset_end > original_data_length)
+        {
+            valid = false;
+            break;
         }
 
         // Check that offsets are increasing.
