@@ -269,8 +269,8 @@ TEST_CASE("De-aliasing - basic", "[JSNormalizer]")
         test_normalization(
             "a = eval; b = true ? a : a; a; b;"
             "a = true ? a : a; a; b;",
-            "var_0000=eval;var_0001=true?eval:eval;eval;var_0001;"
-            "eval=true?var_0000:var_0000;var_0000;var_0001;"
+            "var_0000=eval;var_0001=true?eval:eval;eval;eval;"
+            "eval=true?eval:eval;eval;eval;"
         );
 
     SECTION("with single quotes string")
@@ -543,6 +543,207 @@ TEST_CASE("De-aliasing - basic", "[JSNormalizer]")
             "a = console; b = a.name; a; b;",
             "var_0000=console;var_0001=console.name;console;var_0001;",
             {max_dealias_buf_size(10)}
+        );
+    }
+}
+
+TEST_CASE("De-aliasing - operator in the initializer", "[JSNormalizer]")
+{
+    SECTION("no operator")
+        test_normalization(
+            "a = unescape; a('%62%61%72');",
+            "var_0000=unescape;'bar';"
+        );
+
+    SECTION("logical OR after the value")
+        test_normalization(
+            "a = unescape || 0; a('%62%61%72');",
+            "var_0000=unescape||0;'bar';"
+        );
+
+    SECTION("logical AND after the value")
+        test_normalization(
+            "a = unescape && unescape; a('%62%61%72');",
+            "var_0000=unescape&&unescape;'bar';"
+        );
+
+    SECTION("nullish coalescing after the value")
+        test_normalization(
+            "a = unescape ?? 0; a('%62%61%72');",
+            "var_0000=unescape??0;'bar';"
+        );
+
+    SECTION("logical OR before the value")
+        test_normalization(
+            "a = 0 || unescape; a('%62%61%72');",
+            "var_0000=0||unescape;'bar';"
+        );
+
+    SECTION("conditional - true branch")
+        test_normalization(
+            "a = 1 ? unescape : 0; a('%62%61%72');",
+            "var_0000=1?unescape:0;'bar';"
+        );
+
+    SECTION("conditional - false branch")
+        test_normalization(
+            "a = 0 ? 0 : unescape; a('%62%61%72');",
+            "var_0000=0?0:unescape;'bar';"
+        );
+
+    SECTION("with var keyword")
+        test_normalization(
+            "var a = unescape || 0; a('%62%61%72');",
+            "var var_0000=unescape||0;'bar';"
+        );
+
+    SECTION("sibling targets")
+    {
+        test_normalization(
+            "a = decodeURI || 0; a('%62%61%72');",
+            "var_0000=decodeURI||0;'bar';"
+        );
+        test_normalization(
+            "a = decodeURIComponent || 0; a('%62%61%72');",
+            "var_0000=decodeURIComponent||0;'bar';"
+        );
+    }
+
+    SECTION("feature detection")
+    {
+        test_normalization(
+            "a = typeof unescape == 'function' ? unescape : decodeURI; a('%62%61%72');",
+            "var_0000=typeof unescape=='function'?unescape:decodeURI;'bar';"
+        );
+        test_normalization(
+            "a = typeof eval == 'function' ? eval : 0; a;",
+            "var_0000=typeof eval=='function'?eval:0;eval;"
+        );
+    }
+
+    SECTION("converting operator keeps the value untracked")
+    {
+        test_normalization(
+            "a = unescape | 0; a('%62%61%72');",
+            "var_0000=unescape|0;var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "a = unescape + 0; a('%62%61%72');",
+            "var_0000=unescape+0;var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "a = unescape >= 0; a('%62%61%72');",
+            "var_0000=unescape>=0;var_0000('%62%61%72');"
+        );
+    }
+
+    SECTION("reassignment still drops the alias")
+        test_normalization(
+            "a = unescape || 0; a = 0; a('%62%61%72');",
+            "var_0000=unescape||0;unescape=0;var_0000('%62%61%72');"
+        );
+
+    SECTION("call result stays untracked")
+        test_normalization(
+            "a = unescape('%62') || 0; a('%62%61%72');",
+            "var_0000='b'||0;var_0000('%62%61%72');"
+        );
+
+    SECTION("logical assignment")
+        test_normalization(
+            "a ||= unescape; a('%62%61%72');",
+            "var_0000||=unescape;'bar';"
+        );
+
+    SECTION("own name after a literal operand")
+        test_normalization(
+            "a = eval; a = 1 + a; a;",
+            "var_0000=eval;eval=1+eval;var_0000;"
+        );
+
+    SECTION("declaration keyword ends the initializer")
+    {
+        test_normalization(
+            "a = unescape; a = 1 | let; a('%62%61%72');",
+            "var_0000=unescape;unescape=1|let;var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "a = unescape; a = let; a('%62%61%72');",
+            "var_0000=unescape;unescape=let;var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "a = 1 | let || unescape; a('%62%61%72');",
+            "var_0000=1|let||unescape;var_0000('%62%61%72');"
+        );
+    }
+
+    SECTION("block end closes the initializer")
+    {
+        test_normalization(
+            "if (x) { a = 1 } b = unescape; b('%62%61%72');",
+            "if(var_0000){var_0001=1}var_0002=unescape;'bar';"
+        );
+        test_normalization(
+            "if (x) { a = 1 } b = 0 || unescape; a('%62'); b('%62');",
+            "if(var_0000){var_0001=1}var_0002=0||unescape;var_0001('%62');'b';"
+        );
+    }
+
+    SECTION("block end keeps the outer alias")
+    {
+        test_normalization(
+            "a = eval; function f() { var a = 1 }; a;",
+            "var_0000=eval;function var_0001(){var eval=1};eval;"
+        );
+        test_normalization(
+            "a = unescape; function f() { a = 1 } let b = 2; a('%62%61%72');",
+            "var_0000=unescape;function var_0001(){unescape=1}let var_0002=2;'bar';"
+        );
+    }
+
+    SECTION("script end closes the initializer")
+        test_normalization_combined(
+            {"a = 1</script>", "b = unescape; b('%62%61%72');"},
+            "var_0000=1var_0001=unescape;'bar';"
+        );
+
+    SECTION("operator inside a bracket")
+    {
+        test_normalization(
+            "a = [0 || unescape, 1]; a('%62%61%72');",
+            "var_0000=[0||unescape,1];var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "a = console[0 || 1] || unescape; a('%62%61%72');",
+            "var_0000=console[0||1]||unescape;'bar';"
+        );
+    }
+
+    SECTION("assignment inside a bracket")
+    {
+        test_normalization(
+            "a = [b = unescape]; b('%62%61%72');",
+            "var_0000=[var_0001=unescape];'bar';"
+        );
+        test_normalization(
+            "a = 0 || [b = unescape]; b('%62%61%72');",
+            "var_0000=0||[var_0001=unescape];'bar';"
+        );
+        test_normalization(
+            "b = unescape; a = [b = 1]; b('%62%61%72');",
+            "var_0000=unescape;var_0001=[unescape=1];var_0000('%62%61%72');"
+        );
+    }
+
+    SECTION("operator in a binding pattern")
+    {
+        test_normalization(
+            "var [a = unescape || 0] = [1]; a('%62%61%72');",
+            "var[var_0000=unescape||0]=[1];var_0000('%62%61%72');"
+        );
+        test_normalization(
+            "var {a} = {b:unescape || 0}; a('%62%61%72');",
+            "var{var_0000}={var_0001:unescape||0};var_0000('%62%61%72');"
         );
     }
 }

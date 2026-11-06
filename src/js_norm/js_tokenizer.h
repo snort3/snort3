@@ -148,7 +148,8 @@ private:
                           // to handle ambiguity between a++, a+=, and a + b
         ALIAS_EQUALS,     // var a =
         ALIAS_NEW,        // var a = new
-        ALIAS_VALUE       // var a = eval
+        ALIAS_VALUE,      // var a = eval
+        ALIAS_OPEN        // var a = 2, var a = eval +
     };
 
     enum AliasFlag
@@ -285,7 +286,9 @@ private:
     void dealias_increment();
     void dealias_identifier(bool id_part, bool assignment_start);
     void dealias_reset();
+    void dealias_open();
     void dealias_prefix_reset();
+    bool dealias_branch();
     void dealias_equals(bool complex);
     void dealias_append();
     void dealias_finalize();

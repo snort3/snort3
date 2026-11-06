@@ -40,6 +40,22 @@ For example:
     a.foo.bar() // will be normalized as 'console.log.foo.bar()'. When variable is 'de-aliased',
                 // following identifiers are not normalized, just like identifiers from ident_ignore
 
+The tracking state machine stays armed while the initializer is still open. A logical,
+coalescing or conditional operator keeps one operand value unconverted, so the first
+such operand is stored as the alias value; a converting operator discards what was
+captured but leaves the declarator open, so a later branch can still supply the value.
+The statement terminator stores the captured value, or drops a stale alias when nothing
+was captured. Only operators at the top level of the initializer branch, not those inside
+a bracket it opened, and only for a simple binding: a binding pattern in a declaration
+keeps the rules below. A name that starts an assignment inside such a bracket is a binding
+of its own, as it is when the initializer is not open.
+
+For example:
+
+    var a = console.log || 0                       // a is de-aliased to console.log
+    var b = typeof console == 'object' ? eval : 0  // b is de-aliased to eval
+    var c = console.log | 0                        // no alias, the result is a number
+
 A binding pattern, and the literal that supplies the value it binds, do not change
 the binding, so the tracker looks through them. The closing symbol of a group that
 was already open when the binding was seen ends the initializer, the way ';' and ','

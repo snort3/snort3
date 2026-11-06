@@ -2249,6 +2249,15 @@ void JSTokenizer::dealias_identifier(bool id_part, bool assignment_start)
     case ALIAS_DEFINITION:
         dealias_reset();
         break;
+    case ALIAS_OPEN:
+        // an assignment inside a bracket the initializer opened binds a name of its own
+        if (assignment_start and scope_stack.size() > alias_scope_depth)
+        {
+            dealias_reset();
+            if (alias_state == ALIAS_NONE)
+                dealias_identifier(id_part, assignment_start);
+        }
+        break;
     case ALIAS_EQUALS:
         // an initializer that is not the literal the pattern selects out of
         // supplies nothing it can select
@@ -2441,12 +2450,60 @@ void JSTokenizer::dealias_undefined()
     dealias_append();
 }
 
+void JSTokenizer::dealias_open()
+{
+    // a pattern selects only a value that stands alone
+    if (alias_flags[ALIAS_BINDING_PATTERN])
+    {
+        dealias_reset();
+        return;
+    }
+
+    aliased.clear();
+    aliased.str("");
+    alias_state = ALIAS_OPEN;
+}
+
 void JSTokenizer::dealias_prefix_reset()
 {
-    if (alias_state == ALIAS_DEFINITION)
+    switch (alias_state)
+    {
+    case ALIAS_DEFINITION:
         alias_state = ALIAS_PREFIX;
-    else
+        break;
+
+    case ALIAS_VALUE:
+    case ALIAS_EQUALS:
+    case ALIAS_OPEN:
+        dealias_open();
+        break;
+
+    default:
         dealias_reset();
+    }
+}
+
+bool JSTokenizer::dealias_branch()
+{
+    // a pattern selects only a value that stands alone, and an operand inside
+    // a bracket the initializer opened is not its value
+    if (alias_flags[ALIAS_BINDING_PATTERN] or scope_stack.size() > alias_scope_depth)
+        return false;
+
+    switch (alias_state)
+    {
+    case ALIAS_VALUE:
+        dealias_finalize();
+        return true;
+
+    case ALIAS_EQUALS:
+    case ALIAS_OPEN:
+        alias_state = ALIAS_EQUALS;
+        return true;
+
+    default:
+        return false;
+    }
 }
 
 void JSTokenizer::dealias_append()
@@ -2458,6 +2515,8 @@ void JSTokenizer::dealias_append()
         else
             aliased << YYText();
     }
+    else if (alias_state == ALIAS_EQUALS || alias_state == ALIAS_OPEN)
+        dealias_open();
     else
         dealias_reset();
 }
@@ -2698,7 +2757,9 @@ void JSTokenizer::dealias_colon()
 {
     if (!in_dealias_object())
     {
-        dealias_reset();
+        // a colon in an initializer, outside an object, separates the branches of a conditional
+        if (!dealias_branch())
+            dealias_reset();
         return;
     }
 
@@ -2851,6 +2912,8 @@ void JSTokenizer::dealias_comma()
 
 JSTokenizer::JSRet JSTokenizer::html_closing_script_tag()
 {
+    if (alias_state == ALIAS_OPEN)
+        dealias_reset();
     if (!ext_script)
         return global_scope() ? SCRIPT_ENDED : ENDED_IN_INNER_SCOPE;
     else
@@ -3300,7 +3363,11 @@ void JSTokenizer::operator_logical()
 {
     dealias_clear_mutated(false);
     previous_group = ASI_OTHER;
-    dealias_prefix_reset();
+    // ECMA-262 13.13-13.14 keep one operand value, unconverted
+    const char* op = YYText();
+    const bool branch = *op == '?' || (yyleng == 2 && (*op == '&' || *op == '|'));
+    if (!branch || !dealias_branch())
+        dealias_prefix_reset();
     process_punctuator(OPERATOR_LOGICAL);
     set_ident_norm(true);
 }
@@ -3354,6 +3421,9 @@ JSTokenizer::JSRet JSTokenizer::keyword_var_decl()
     // a declaration nested in the supplying literal is not where the name lives
     if (!dealias_value_held())
     {
+        // it ends a simple initializer, which retires the name's old alias
+        if (!alias_flags[ALIAS_BINDING_PATTERN])
+            dealias_invalidate();
         alias_state = ALIAS_NONE;
         alias_flags.reset();
         alias_pattern_key.clear();

@@ -130,6 +130,27 @@ For example:
     var a = console.log
     a("hello") // will be substituted to 'console.log("hello")'
 
+An initializer may hold the value behind a logical, coalescing or conditional
+operator, since those keep one operand value unconverted. The operands are not
+evaluated, and optional chaining is read as a conditional: the first operand from
+the list is stored, and an identifier that is not in the list can hide it.
+
+For example:
+
+    var a = console.log || 0     // a is substituted with 'console.log'
+    var b = 0 || console.log     // so is b
+    var c = 1 ? console.log : 0  // so is c
+    var d = console.log ? 0 : 1  // so is d, though it holds 0
+    var e = console.log?.x       // so is e, though it holds console.log.x
+    var f = x || console.log     // f is not substituted
+    var g = x ? console.log : 0  // nor is g
+
+Operators that convert their operands, such as the bitwise and arithmetic ones,
+produce a new value, so no alias is stored for them. Only operators at the top
+level of the initializer count, not those inside a bracket it opens, and a
+destructuring pattern in a declaration, described below, still takes only a
+value that stands alone.
+
 A binding introduced by a destructuring pattern, or by a default initializer, is
 tracked the same way as a simple assignment.
 
