@@ -35,33 +35,31 @@
 
 using namespace snort;
 
-static void reset_packet_data(const Packet*, TpktFlowData*, CurPacketContext*);
-static void update_flow_data(const Packet*, TpktFlowData*, const CurPacketContext*);
-static bool populate_cur_pkt_ctx(const Packet*, TpktFlowData*, CurPacketContext*);
-static void update_cur_pkt_ctx_exit_offset(const Packet*, TpktFlowData*, CurPacketContext*);
+static void reset_packet_data(bool from_client, TpktFlowData*, CurPacketContext*);
+static void update_flow_data(bool from_client, TpktFlowData*, const CurPacketContext*);
+static void populate_cur_pkt_ctx(bool from_client, TpktFlowData*, CurPacketContext*);
+static void update_cur_pkt_ctx_exit_offset(bool from_client, TpktFlowData*, CurPacketContext*);
 
-static void process_mms_not_found_result(const Packet*, TpktFlowData*, CurPacketContext*,
+static void process_mms_not_found_result(bool from_client, TpktFlowData*, CurPacketContext*,
     TpktAppliSearchStateType, Packet*);
 
-static void reset_packet_data(const Packet* p, TpktFlowData* tpktfd, CurPacketContext* cur_pkt_ctx)
+static void reset_packet_data(bool from_client, TpktFlowData* tpktfd, CurPacketContext* cur_pkt_ctx)
 {
-    assert(p->is_from_client() or p->is_from_server());
-    if (p->is_from_client())
+    if (from_client)
     {
         tpktfd->reset_packet_data(TPKT_PACKET_DATA_DIRECTION__CLIENT);
         cur_pkt_ctx->data = tpktfd->ssn_data.client_packet_data;
     }
-    else if (p->is_from_server())
+    else
     {
         tpktfd->reset_packet_data(TPKT_PACKET_DATA_DIRECTION__SERVER);
         cur_pkt_ctx->data = tpktfd->ssn_data.server_packet_data;
     }
 }
 
-static void update_flow_data(const Packet* p, TpktFlowData* tpktfd, const CurPacketContext* cur_pkt_ctx)
+static void update_flow_data(bool from_client, TpktFlowData* tpktfd, const CurPacketContext* cur_pkt_ctx)
 {
-    assert(p->is_from_client() or p->is_from_server());
-    if (p->is_from_client())
+    if (from_client)
     {
         // set new packet data buffer
         tpktfd->ssn_data.client_packet_len      = cur_pkt_ctx->len;
@@ -69,7 +67,7 @@ static void update_flow_data(const Packet* p, TpktFlowData* tpktfd, const CurPac
         tpktfd->ssn_data.client_splitter_offset = cur_pkt_ctx->splitter_offset;
         tpktfd->ssn_data.client_exit_offset     = cur_pkt_ctx->exit_offset;
     }
-    else if (p->is_from_server())
+    else
     {
         // set new packet data buffer
         tpktfd->ssn_data.server_packet_len      = cur_pkt_ctx->len;
@@ -79,47 +77,40 @@ static void update_flow_data(const Packet* p, TpktFlowData* tpktfd, const CurPac
     }
 }
 
-static bool populate_cur_pkt_ctx(const Packet* p, TpktFlowData* tpktfd, CurPacketContext* cur_pkt_ctx)
+static void populate_cur_pkt_ctx(bool from_client, TpktFlowData* tpktfd, CurPacketContext* cur_pkt_ctx)
 {
-    assert(p->is_from_client() or p->is_from_server());
-    bool res = false;
-    if (p->is_from_client())
+    if (from_client)
     {
         cur_pkt_ctx->data            = tpktfd->ssn_data.client_packet_data;
         cur_pkt_ctx->len             = tpktfd->ssn_data.client_packet_len;
         cur_pkt_ctx->start_offset    = tpktfd->ssn_data.client_start_offset;
         cur_pkt_ctx->splitter_offset = tpktfd->ssn_data.client_splitter_offset;
         cur_pkt_ctx->exit_offset     = tpktfd->ssn_data.client_exit_offset;
-        res = true;
     }
-    else if (p->is_from_server())
+    else
     {
         cur_pkt_ctx->data            = tpktfd->ssn_data.server_packet_data;
         cur_pkt_ctx->len             = tpktfd->ssn_data.server_packet_len;
         cur_pkt_ctx->start_offset    = tpktfd->ssn_data.server_start_offset;
         cur_pkt_ctx->splitter_offset = tpktfd->ssn_data.server_splitter_offset;
         cur_pkt_ctx->exit_offset     = tpktfd->ssn_data.server_exit_offset;
-        res = true;
     }
-
-    return res;
 }
 
-static void update_cur_pkt_ctx_exit_offset(const Packet* p, TpktFlowData* tpktfd,
+static void update_cur_pkt_ctx_exit_offset(bool from_client, TpktFlowData* tpktfd,
     CurPacketContext* cur_pkt_ctx)
 {
-    assert(p->is_from_client() or p->is_from_server());
-    if (p->is_from_client())
+    if (from_client)
     {
         cur_pkt_ctx->exit_offset = tpktfd->ssn_data.client_exit_offset;
     }
-    else if (p->is_from_server())
+    else
     {
         cur_pkt_ctx->exit_offset = tpktfd->ssn_data.server_exit_offset;
     }
 }
 
-static void process_mms_not_found_result(const Packet* p, TpktFlowData* tpktfd,
+static void process_mms_not_found_result(bool from_client, TpktFlowData* tpktfd,
     CurPacketContext* cur_pkt_ctx, TpktAppliSearchStateType res, Packet* tmp_pkt)
 {
     if (res == TPKT_APPLI_SEARCH_STATE__EXIT)
@@ -133,7 +124,7 @@ static void process_mms_not_found_result(const Packet* p, TpktFlowData* tpktfd,
         cur_pkt_ctx->splitter_offset = cur_pkt_ctx->len;
     }
     cur_pkt_ctx->start_offset = cur_pkt_ctx->exit_offset;
-    update_flow_data(p, tpktfd, cur_pkt_ctx);
+    update_flow_data(from_client, tpktfd, cur_pkt_ctx);
     delete tmp_pkt;
 }
 
@@ -164,12 +155,10 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
         tpktfd->reset_packet_data(TPKT_PACKET_DATA_DIRECTION__CLIENT);
     }
 
+    // the scan packet can be the other side's, such as an ack in IDS mode
+    const bool from_client = to_server();
     CurPacketContext cur_pkt_ctx;
-    if (!populate_cur_pkt_ctx(p, tpktfd, &cur_pkt_ctx))
-    {
-        tpktfd->reset();
-        return StreamSplitter::ABORT;
-    }
+    populate_cur_pkt_ctx(from_client, tpktfd, &cur_pkt_ctx);
 
     // verify that there is enough space in the buffer for the new data
     if (cur_pkt_ctx.len + len >= TPKT_PACKET_DATA_BUF_SIZE)
@@ -196,10 +185,10 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
     mms_cur.set_pos(cur_pkt_ctx.start_offset);
 
     // make the best guess of what the starting layer
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(p, &mms_cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(p->flow, from_client, &mms_cur);
 
     // set the exit offset
-    update_cur_pkt_ctx_exit_offset(p, tpktfd, &cur_pkt_ctx);
+    update_cur_pkt_ctx_exit_offset(from_client, tpktfd, &cur_pkt_ctx);
 
     // reset the cursor position
     mms_cur.set_pos(cur_pkt_ctx.start_offset);
@@ -216,7 +205,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
         TpktAppliSearchStateType res = tpkt_search_from_tpkt_layer(&mms_cur);
         if (res != TPKT_APPLI_SEARCH_STATE__MMS_FOUND)
         {
-            process_mms_not_found_result(p, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
+            process_mms_not_found_result(from_client, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
             return StreamSplitter::SEARCH;
         }
         break;
@@ -227,7 +216,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
         TpktAppliSearchStateType res = tpkt_search_from_cotp_layer(&mms_cur);
         if (res != TPKT_APPLI_SEARCH_STATE__MMS_FOUND)
         {
-            process_mms_not_found_result(p, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
+            process_mms_not_found_result(from_client, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
             return StreamSplitter::SEARCH;
         }
         break;
@@ -239,7 +228,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
             OSI_SESSION_PROCESS_AS_DT__FALSE);
         if (res != TPKT_APPLI_SEARCH_STATE__MMS_FOUND)
         {
-            process_mms_not_found_result(p, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
+            process_mms_not_found_result(from_client, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
             return StreamSplitter::SEARCH;
         }
         break;
@@ -250,7 +239,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
         TpktAppliSearchStateType res = tpkt_search_from_osi_pres_layer(&mms_cur);
         if (res != TPKT_APPLI_SEARCH_STATE__MMS_FOUND)
         {
-            process_mms_not_found_result(p, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
+            process_mms_not_found_result(from_client, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
             return StreamSplitter::SEARCH;
         }
         break;
@@ -261,7 +250,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
         TpktAppliSearchStateType res = tpkt_search_from_osi_acse_layer(&mms_cur);
         if (res != TPKT_APPLI_SEARCH_STATE__MMS_FOUND)
         {
-            process_mms_not_found_result(p, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
+            process_mms_not_found_result(from_client, tpktfd, &cur_pkt_ctx, res, tmp_pkt);
             return StreamSplitter::SEARCH;
         }
         break;
@@ -273,7 +262,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
 
     case TPKT_ENCAP_LAYER__PARTIAL:
         cur_pkt_ctx.splitter_offset = cur_pkt_ctx.len;
-        update_flow_data(p, tpktfd, &cur_pkt_ctx);
+        update_flow_data(from_client, tpktfd, &cur_pkt_ctx);
         delete tmp_pkt;
         return StreamSplitter::SEARCH;
 
@@ -329,7 +318,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
                     memcpy(new_data, cur_pkt_ctx.data + mms_cur.get_pos(), new_len);
 
                     // clear the existing buffer
-                    reset_packet_data(p, tpktfd, &cur_pkt_ctx);
+                    reset_packet_data(from_client, tpktfd, &cur_pkt_ctx);
 
                     // copy the new data into the flowdata buffer
                     memcpy(cur_pkt_ctx.data, new_data, new_len);
@@ -341,7 +330,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
                     cur_pkt_ctx.splitter_offset = 0;
                     cur_pkt_ctx.len             = new_len;
                     cur_pkt_ctx.exit_offset     = 0;
-                    update_flow_data(p, tpktfd, &cur_pkt_ctx);
+                    update_flow_data(from_client, tpktfd, &cur_pkt_ctx);
                 }
                 else
                 {
@@ -349,7 +338,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
                     cur_pkt_ctx.start_offset    = 0;
                     cur_pkt_ctx.splitter_offset = 0;
                     cur_pkt_ctx.exit_offset     = 0;
-                    update_flow_data(p, tpktfd, &cur_pkt_ctx);
+                    update_flow_data(from_client, tpktfd, &cur_pkt_ctx);
                 }
 
                 // flush

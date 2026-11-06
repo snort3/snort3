@@ -389,21 +389,21 @@ static void persist_exit_offset_at_end(TpktFlowData* tpktfd, const Cursor* const
 
 // function to run analysis on the data and return the best guess of which
 // TPKT encapsulation layer is present starting from the current cursor pos
-TpktEncapLayerType get_next_tpkt_encap_layer(Packet* p, Cursor* c)
+TpktEncapLayerType get_next_tpkt_encap_layer(Flow* flow, bool from_client, Cursor* c)
 {
-    // create TPKT flow data and add it to the packet
+    // create TPKT flow data and add it to the flow
     TpktFlowData* tpktfd = static_cast<TpktFlowData*>(
-        p->flow->get_flow_data(TpktFlowData::inspector_id));
+        flow->get_flow_data(TpktFlowData::inspector_id));
 
     // cppcheck-suppress knownConditionTrueFalse ; flow data is absent until created on the first packet
     if (!tpktfd)
     {
         tpktfd = new TpktFlowData;
-        p->flow->set_flow_data(tpktfd);
+        flow->set_flow_data(tpktfd);
     }
 
     // check for the TPKT layer
-    switch (is_tpkt(c, tpktfd, p->is_from_client()))
+    switch (is_tpkt(c, tpktfd, from_client))
     {
     case TPKT_ENCAP_LAYER_SEARCH_STATE__FOUND:
         return TPKT_ENCAP_LAYER__TPKT;
@@ -423,28 +423,28 @@ TpktEncapLayerType get_next_tpkt_encap_layer(Packet* p, Cursor* c)
     // check for the COTP layer
     if (is_cotp(c))
     {
-        persist_exit_offset_at_end(tpktfd, c, p->is_from_client());
+        persist_exit_offset_at_end(tpktfd, c, from_client);
         return TPKT_ENCAP_LAYER__COTP;
     }
 
     // check for the OSI Session layer
     if (is_osi_session(c))
     {
-        persist_exit_offset_at_end(tpktfd, c, p->is_from_client());
+        persist_exit_offset_at_end(tpktfd, c, from_client);
         return TPKT_ENCAP_LAYER__OSI_SESSION;
     }
 
     // check for the OSI Pres layer
     if (is_osi_pres(c))
     {
-        persist_exit_offset_at_end(tpktfd, c, p->is_from_client());
+        persist_exit_offset_at_end(tpktfd, c, from_client);
         return TPKT_ENCAP_LAYER__OSI_PRES;
     }
 
     // check for the OSI ACSE layer
     if (is_osi_acse(c))
     {
-        persist_exit_offset_at_end(tpktfd, c, p->is_from_client());
+        persist_exit_offset_at_end(tpktfd, c, from_client);
         return TPKT_ENCAP_LAYER__OSI_ACSE;
     }
 
@@ -458,7 +458,7 @@ TpktEncapLayerType get_next_tpkt_encap_layer(Packet* p, Cursor* c)
     // offset to the end of the current data before returning no layer
     // found. in this case we are just moving on from the data and not
     // sending it to the service inspector
-    persist_exit_offset_at_end(tpktfd, c, p->is_from_client());
+    persist_exit_offset_at_end(tpktfd, c, from_client);
 
     // no valid layer found
     return TPKT_ENCAP_LAYER__NONE;

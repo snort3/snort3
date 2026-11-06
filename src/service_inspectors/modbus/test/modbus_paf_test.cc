@@ -303,6 +303,61 @@ TEST(modbus_paf_config_tests, missing_flow_uses_default_small_pdu_limit)
     CHECK_EQUAL(1, modbus_stats.small_pdu_aborts);
 }
 
+// Regression for a splitter that took the data direction from the scan packet
+TEST_GROUP(modbus_paf_direction_tests)
+{
+    // function code 0x83: an exception response from a server, invalid from a client
+    const uint8_t exception_frame[9] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x01, 0x83, 0x02 };
+    const uint32_t pkt_dirs[2] = { PKT_FROM_CLIENT, PKT_FROM_SERVER };
+
+    void setup() override
+    {
+        modbus_stats = {};
+        mock_packet.flow = &mock_flow;
+        set_small_pdus_limit(default_small_pdus_limit);
+    }
+
+    void teardown() override
+    {
+        mock_packet.packet_flags = 0;
+        mock_flow.gadget = nullptr;
+        delete test_inspector;
+        test_inspector = nullptr;
+    }
+
+    snort::StreamSplitter::Status scan_exception_frame(bool to_server, uint32_t pkt_dir,
+        uint32_t& fp)
+    {
+        ModbusSplitter splitter(to_server);
+        mock_packet.packet_flags = pkt_dir;
+        fp = 0;
+        return splitter.scan(&mock_packet, exception_frame, sizeof(exception_frame), 0, &fp);
+    }
+};
+
+TEST(modbus_paf_direction_tests, server_exception_response_flushes_on_any_packet)
+{
+    for ( const uint32_t pkt_dir : pkt_dirs )
+    {
+        uint32_t fp;
+        const auto result = scan_exception_frame(false, pkt_dir, fp);
+
+        CHECK_EQUAL(snort::StreamSplitter::FLUSH, result);
+        CHECK_EQUAL(sizeof(exception_frame), fp);
+    }
+}
+
+TEST(modbus_paf_direction_tests, client_exception_code_is_invalid_on_any_packet)
+{
+    for ( const uint32_t pkt_dir : pkt_dirs )
+    {
+        uint32_t fp;
+        const auto result = scan_exception_frame(true, pkt_dir, fp);
+
+        CHECK_EQUAL(snort::StreamSplitter::SEARCH, result);
+    }
+}
+
 int main(int argc, char** argv)
 {
     return CommandLineTestRunner::RunAllTests(argc, argv);

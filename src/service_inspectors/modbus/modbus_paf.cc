@@ -111,8 +111,9 @@ StreamSplitter::Status ModbusSplitter::scan(
             state = (modbus_paf_state_t)(((int)state) + 1);
             break;
         case MODBUS_PAF_STATE__FUNC_CODE:
+            // the scan packet can be the other side's, such as an ack in IDS mode
             isInvalid = *(data + bytes_processed) == MODBUS_INVALID_FUNC_CODE ||
-                (p->is_from_client() && *(data + bytes_processed) >= MODBUS_INVALID_CLIENT_FUNC_CODE);
+                (to_server() && *(data + bytes_processed) >= MODBUS_INVALID_CLIENT_FUNC_CODE);
             state = isInvalid? MODBUS_PAF_STATE__INVALID: MODBUS_PAF_STATE__SET_FLUSH;
             break;
         case MODBUS_PAF_STATE__INVALID:

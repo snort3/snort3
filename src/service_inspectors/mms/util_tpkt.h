@@ -171,7 +171,7 @@ public:
 // function definitions
 //-------------------------------------------------------------------------
 
-TpktEncapLayerType get_next_tpkt_encap_layer(snort::Packet*, Cursor*);
+TpktEncapLayerType get_next_tpkt_encap_layer(snort::Flow*, bool from_client, Cursor*);
 TpktAppliSearchStateType tpkt_search_from_tpkt_layer(Cursor*);
 TpktAppliSearchStateType tpkt_search_from_cotp_layer(Cursor*);
 TpktAppliSearchStateType tpkt_search_from_osi_session_layer(Cursor*, bool);

@@ -65,9 +65,8 @@ FlowDataStore::~FlowDataStore() { }
 void FlowDataStore::set(FlowData*) { }
 }
 
-// typed globals backing get_next_tpkt_encap_layer's packet/flow/flow-data access;
+// typed globals backing get_next_tpkt_encap_layer's flow and flow-data access;
 // returning a stored instance from get() avoids leaking a heap-allocated one
-static snort::Packet fake_packet(false);
 static snort::Flow fake_flow;
 static TpktFlowData fake_flow_data;
 
@@ -234,8 +233,6 @@ TEST_GROUP(get_next_tpkt_encap_layer_exit_offset)
     void setup() override
     {
         ber_mock_reset();
-        fake_packet.flow = &fake_flow;
-        fake_packet.packet_flags = 0;
         fake_flow_data.ssn_data.client_exit_offset = 0;
         fake_flow_data.ssn_data.server_exit_offset = 0;
     }
@@ -254,9 +251,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, no_layer_found_sets_client_exit_offs
     Cursor cur;
     cur.set("test", data, sizeof(data));
 
-    fake_packet.packet_flags = PKT_FROM_CLIENT;
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ true, &cur);
 
     // no layer is identified, so the client exit offset advances past the data
     CHECK(layer == TPKT_ENCAP_LAYER__NONE);
@@ -272,9 +267,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, no_layer_found_sets_server_exit_offs
     Cursor cur;
     cur.set("test", data, sizeof(data));
 
-    fake_packet.packet_flags = 0;   // from the server side
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ false, &cur);
 
     // no layer is identified, so the server exit offset advances past the data
     CHECK(layer == TPKT_ENCAP_LAYER__NONE);
@@ -293,9 +286,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, matched_cotp_layer_persists_exit_off
     Cursor cur;
     cur.set("test", data, sizeof(data));
 
-    fake_packet.packet_flags = PKT_FROM_CLIENT;
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ true, &cur);
 
     // a matched layer still persists the exit offset before returning
     CHECK(layer == TPKT_ENCAP_LAYER__COTP);
@@ -312,9 +303,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, matched_osi_session_layer_persists_e
     Cursor cur;
     cur.set("test", data, sizeof(data));
 
-    fake_packet.packet_flags = PKT_FROM_CLIENT;
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ true, &cur);
 
     CHECK(layer == TPKT_ENCAP_LAYER__OSI_SESSION);
     CHECK_EQUAL((unsigned)sizeof(data), fake_flow_data.ssn_data.client_exit_offset);
@@ -330,9 +319,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, matched_osi_pres_layer_persists_exit
     // an OSI Pres CP/CPA BER tag (0x31) whose header + payload stays within the cursor
     ber_mock_push(0x31, 1, 2);
 
-    fake_packet.packet_flags = 0;   // from the server side
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ false, &cur);
 
     CHECK(layer == TPKT_ENCAP_LAYER__OSI_PRES);
     CHECK_EQUAL((unsigned)sizeof(data), fake_flow_data.ssn_data.server_exit_offset);
@@ -349,9 +336,7 @@ TEST(get_next_tpkt_encap_layer_exit_offset, matched_osi_acse_layer_persists_exit
     ber_mock_push(OSI_ACSE_AARQ, 1, 2);   // consumed by the OSI Pres probe; not a pres tag
     ber_mock_push(OSI_ACSE_AARQ, 1, 2);   // consumed by the OSI ACSE probe; matches
 
-    fake_packet.packet_flags = PKT_FROM_CLIENT;
-
-    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_packet, &cur);
+    TpktEncapLayerType layer = get_next_tpkt_encap_layer(&fake_flow, /*from_client*/ true, &cur);
 
     CHECK(layer == TPKT_ENCAP_LAYER__OSI_ACSE);
     CHECK_EQUAL((unsigned)sizeof(data), fake_flow_data.ssn_data.client_exit_offset);

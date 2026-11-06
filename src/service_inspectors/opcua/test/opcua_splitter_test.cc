@@ -158,15 +158,6 @@ TEST(OpcuaSplitterTest, scan_invalid_messages)
     CHECK_EQUAL(snort::StreamSplitter::ABORT, result);
     CHECK_EQUAL(OPCUA_BAD_MSG_TYPE, event_sid);
 
-    // Test case 3: Packet without client or server flags set
-    // Splitter cannot determine message direction, should abort processing
-    // This tests handling of packets with undefined/invalid packet flags
-    reset();
-    snort::Packet packet(true);
-    create_opcua_message("SUS", test_data, msg_size);
-    result = splitter->scan(&packet, test_data, msg_size, 0, &fp);
-    CHECK_EQUAL(snort::StreamSplitter::ABORT, result);
-
     // Test case 5: Invalid is final field ("O")
     // Non-standard OPC UA is final fields are considered abnormal but do not affect parsing in most cases
     // Should flush but trigger a bad IsFinal event for security monitoring in the decoder
@@ -210,6 +201,29 @@ TEST(OpcuaSplitterTest, scan_size_issues)
     result = splitter->scan(&client_packet, &test_data[split_size], msg_size - split_size, 0, &fp);
     CHECK_EQUAL(snort::StreamSplitter::FLUSH, result);
     CHECK_EQUAL(OPCUA_SPLIT_MSG, event_sid);
+}
+
+// Regression for a splitter that took the data direction from the scan packet
+TEST(OpcuaSplitterTest, scan_ignores_packet_direction)
+{
+    // a client message whose scans run on a client packet, then a server packet
+    const uint32_t msg_size = 32;
+    const uint32_t split_size = 8;
+    create_opcua_message("HELF", test_data, msg_size);
+    snort::StreamSplitter::Status result = splitter->scan(&client_packet, test_data, split_size, 0, &fp);
+    CHECK_EQUAL(snort::StreamSplitter::SEARCH, result);
+    result = splitter->scan(&server_packet, &test_data[split_size], msg_size - split_size, 0, &fp);
+    CHECK_EQUAL(snort::StreamSplitter::FLUSH, result);
+    CHECK_EQUAL(msg_size - split_size, fp);
+
+    // a packet without direction flags
+    reset();
+    snort::Packet packet(true);
+    packet.packet_flags = 0;
+    create_opcua_message("HELF", test_data, msg_size);
+    result = splitter->scan(&packet, test_data, msg_size, 0, &fp);
+    CHECK_EQUAL(snort::StreamSplitter::FLUSH, result);
+    CHECK_EQUAL(msg_size, fp);
 }
 
 int main(int argc, char** argv)

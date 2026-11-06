@@ -73,23 +73,12 @@ static StreamSplitter::Status abort_search(OpcuaSplitterPduData* cur_pdu_data)
     return StreamSplitter::ABORT;
 }
 
-StreamSplitter::Status OpcuaSplitter::scan(Packet* p, const uint8_t* data, uint32_t len,
+StreamSplitter::Status OpcuaSplitter::scan(Packet*, const uint8_t* data, uint32_t len,
     uint32_t /*flags*/, uint32_t* fp)
 {
-    OpcuaSplitterPduData* cur_pdu_data;
-    if ( p->is_from_client() )
-    {
-        cur_pdu_data = &from_client_pdu_data;
-    }
-    else if ( p->is_from_server() )
-    {
-        cur_pdu_data = &from_server_pdu_data;
-    }
-    else
-    {
-        opcua_stats.splitter_aborts++;
-        return StreamSplitter::ABORT;
-    }
+    // the scan packet can be the other side's, such as an ack in IDS mode
+    OpcuaSplitterPduData* cur_pdu_data = to_server() ? &from_client_pdu_data
+        : &from_server_pdu_data;
     uint32_t bytes_processed = 0;
     while (bytes_processed < len)
     {

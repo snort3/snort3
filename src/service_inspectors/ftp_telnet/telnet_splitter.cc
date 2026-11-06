@@ -53,7 +53,8 @@ StreamSplitter::Status TelnetSplitter::scan(
             return ABORT;
     }
     
-    if ( IsSSL(data, len, p->packet_flags) )
+    // the scan packet can be the other side's, such as an ack in IDS mode
+    if ( IsSSL(data, len, to_server() ? PKT_FROM_CLIENT : PKT_FROM_SERVER) )
     {
         *fp = len;
         return FLUSH;
