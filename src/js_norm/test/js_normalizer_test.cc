@@ -6885,6 +6885,15 @@ TEST_CASE("String Concatenation - Basic", "[JSNormalizer]")
         SECTION("single quoted string + double quoted string")
             test_normalization("'foo' + \"bar\"", "'foobar\"");
 
+        SECTION("template literals")
+            test_normalization("`foo` + `bar`", "`foobar`");
+
+        SECTION("template literal + double quoted string")
+            test_normalization("`foo` + \"bar\"", "`foobar\"");
+
+        SECTION("single quoted string + template literal")
+            test_normalization("'foo' + `bar`", "'foobar`");
+
         SECTION("string + function call")
             test_normalization("'foo' + general('bar')", "'foo'+var_0000('bar')");
 
@@ -6917,6 +6926,12 @@ TEST_CASE("String Concatenation - Basic", "[JSNormalizer]")
         SECTION("double quoted string + single quoted string + double quoted string")
             test_normalization("\"foo\" + 'bar' + \"baz\"", "\"foobarbaz\"");
 
+        SECTION("template literals")
+            test_normalization("`foo` + `bar` + `baz`", "`foobarbaz`");
+
+        SECTION("template literal between strings")
+            test_normalization("'foo' + `bar` + \"baz\"", "'foobarbaz\"");
+
         SECTION("function call between literals")
             test_normalization("'foo' + general('bar') + \"baz\"", "'foo'+var_0000('bar')+\"baz\"");
     }
@@ -6942,10 +6957,78 @@ TEST_CASE("String Concatenation - Basic", "[JSNormalizer]")
         test_normalization("'foo' + 2 + 'bar'", "'foo'+2+'bar'");
 
     SECTION("with a template literal")
-        test_normalization("\"foo\" + `bar`", "\"foo\"+`bar`");
+        test_normalization("\"foo\" + `bar`", "\"foobar`");
 
     SECTION("with a template literal substitution")
-        test_normalization("\"foo\" + `bar${a + 1}`", "\"foo\"+`bar${var_0000+1}`");
+        test_normalization("\"foo\" + `bar${a + 1}`", "\"foobar${var_0000+1}`");
+
+    SECTION("template literal substitution + string")
+        test_normalization("`foo${a}` + 'bar'", "`foo${var_0000}bar'");
+
+    SECTION("with a tagged template literal")
+        test_normalization("'foo' + tag`bar`", "'foo'+var_0000 `bar`");
+
+    SECTION("tagged template literal between strings")
+        test_normalization("'foo' + tag`bar` + 'baz'", "'foo'+var_0000 `bar`+'baz'");
+
+    SECTION("tagged template literal + string")
+    {
+        SECTION("single quoted string")
+            test_normalization("tag`foo` + 'bar'", "var_0000 `foo`+'bar'");
+
+        SECTION("double quoted string")
+            test_normalization("tag`foo` + \"bar\"", "var_0000 `foo`+\"bar\"");
+
+        SECTION("template literal")
+            test_normalization("tag`foo` + `bar`", "var_0000 `foo`+`bar`");
+
+        SECTION("template literal + string")
+            test_normalization("tag`foo` + `bar` + 'baz'", "var_0000 `foo`+`barbaz'");
+
+        SECTION("with a substitution")
+            test_normalization("tag`foo${a}` + 'bar'", "var_0000 `foo${var_0001}`+'bar'");
+
+        SECTION("with a template literal in a substitution")
+            test_normalization("tag`foo${`a` + 'b'}` + 'bar'", "var_0000 `foo${`ab'}`+'bar'");
+
+        SECTION("inside a substitution")
+            test_normalization("`foo${tag`a` + 'b'}` + 'bar'", "`foo${var_0000 `a`+'b'}bar'");
+
+        SECTION("member tag")
+            test_normalization("a.b`foo` + 'bar'", "var_0000.var_0001 `foo`+'bar'");
+
+        SECTION("computed member tag")
+            test_normalization("a[0]`foo` + 'bar'", "var_0000[0]`foo`+'bar'");
+
+        SECTION("call tag")
+            test_normalization("f()`foo` + 'bar'", "var_0000()`foo`+'bar'");
+
+        SECTION("chained tags")
+            test_normalization("tag`foo``bar` + 'baz'", "var_0000 `foo` `bar`+'baz'");
+
+        SECTION("chained tags with a substitution")
+            test_normalization("tag`a${f()}``b` + 'c'", "var_0000 `a${var_0001()}` `b`+'c'");
+
+        SECTION("function expression tag")
+            test_normalization("x = function(){}`foo` + 'bar'", "var_0000=function(){}`foo`+'bar'");
+
+        SECTION("class expression tag")
+            test_normalization("x = class{}`foo` + 'bar'", "var_0000=class{}`foo`+'bar'");
+
+        SECTION("alias of a tagged template literal")
+            test_normalization("a = String.raw`foo`; `x`; a + 'bar';",
+                "var_0000=String.raw `foo`;`x`;String.raw`foo`+'bar';");
+
+        // the ';' is the normalizer's own ASI; in ECMAScript the template stays tagged
+        SECTION("tag on the previous line")
+            test_normalization("tag\n`foo` + 'bar'", "var_0000;`foo`+'bar'");
+    }
+
+    SECTION("template literal after a statement head + string")
+        test_normalization("if (a) `foo` + 'bar'", "if(var_0000)`foobar'");
+
+    SECTION("template literal substitution ending in an operator + string")
+        test_normalization("`a${x++}` + 'c'", "`a${var_0000++}c'");
 
     SECTION("inside a template literal substitution")
         test_normalization("`literal${\"foo\" + \"bar\"}`", "`literal${\"foobar\"}`");
@@ -6979,6 +7062,24 @@ TEST_CASE("String Concatenation - With unescape", "[JSNormalizer]")
         SECTION("inside function call arguments")
             test_normalization("unescape('foo' + '%62' + '%61' + '%72')", "'foobar'");
 
+        SECTION("template literal unescape + template literal unescape")
+            test_normalization("unescape(`%66%6f%6f`) + unescape(`%62%61%72`)", "`foobar`");
+
+        SECTION("double quoted unescape + template literal unescape")
+            test_normalization("unescape(\"%66%6f%6f\") + unescape(`%62%61%72`)", "\"foobar`");
+
+        SECTION("template literal unescape + single quoted string")
+            test_normalization("unescape(`%66%6f%6f`) + 'bar'", "`foobar'");
+
+        SECTION("template literal + string inside function call arguments")
+            test_normalization("unescape(`%66%6f%6f` + \"%62%61%72\")", "`foobar\"");
+
+        SECTION("decodeURI + decodeURIComponent with template literals")
+            test_normalization("decodeURI(`%66%6f%6f`) + decodeURIComponent(`%62%61%72`)", "`foobar`");
+
+        SECTION("tagged template literal + unescape")
+            test_normalization("tag`foo` + unescape('%62%61%72')", "var_0000 `foo`+'bar'");
+
         SECTION("Latin-1 encoding - string + unescape")
             test_normalization("'foo ' + unescape('%eb')", "'foo \xEB'");
 
@@ -7001,6 +7102,18 @@ TEST_CASE("String Concatenation - With unescape", "[JSNormalizer]")
 
         SECTION("String.fromCharCode + double quoted string")
             test_normalization("String.fromCharCode(102, 111, 111) + \"bar\"", "'foobar\"");
+
+        SECTION("String.fromCharCode + template literal")
+            test_normalization("String.fromCharCode(102, 111, 111) + `bar`", "'foobar`");
+
+        SECTION("template literal + String.fromCharCode")
+            test_normalization("`foo` + String.fromCharCode(98, 97, 114)", "`foobar'");
+
+        SECTION("tagged template literal + String.fromCharCode")
+            test_normalization("tag`foo` + String.fromCharCode(98, 97, 114)", "var_0000 `foo`+'bar'");
+
+        SECTION("String.fromCodePoint + template literal unescape")
+            test_normalization("String.fromCodePoint(102, 111, 111) + unescape(`%62%61%72`)", "'foobar`");
         SECTION("Inside function call arguments")
             test_normalization(" String.fromCharCode('foo' + 'bar')", "'' 'foobar'");
     }
@@ -7077,6 +7190,78 @@ TEST_CASE("String Concatenation - Multiple PDU", "[JSNormalizer]")
             {")+",              "'foobar'+"                 },
             {"'",               "'foobar"                   },
             {"baz'",            "'foobarbaz'"               }
+        });
+    }
+    SECTION("Two template literals")
+    {
+        test_normalization({
+            {"`foo",    "`foo"      },
+            {"` + ",    "`foo`+"    },
+            {"`bar",    "`foobar"   },
+            {"`",       "`foobar`"  }
+        });
+    }
+    SECTION("template literal + double quoted string")
+    {
+        test_normalization({
+            {"`foo`",   "`foo`"     },
+            {" +",      "`foo`+"    },
+            {" \"bar",  "`foobar"   },
+            {"\"",      "`foobar\"" }
+        });
+    }
+    SECTION("With unescape of template literals")
+    {
+        test_normalization({
+            {"unescape(`%66%6f%6f`)",   "`foo`"     },
+            {" + unescape(",            "`foo`+"    },
+            {"`%62%61%72`)",            "`foobar`"  }
+        });
+    }
+    SECTION("tagged template literal + single quoted string")
+    {
+        test_normalization({
+            {"tag",     "var_0000"              },
+            {"`foo",    "var_0000 `foo"         },
+            {"` + ",    "var_0000 `foo`+"       },
+            {"'bar'",   "var_0000 `foo`+'bar'"  }
+        });
+    }
+    SECTION("split inside the tag")
+    {
+        test_normalization({
+            {"ta",              "var_0000"              },
+            {"g`foo` + 'bar'",  "var_0001 `foo`+'bar'"  }
+        });
+    }
+    SECTION("tagged template literal + String.fromCharCode")
+    {
+        test_normalization({
+            {"tag`foo`",                    "var_0000 `foo`"        },
+            {" + String.fromCharCode(",     "var_0000 `foo`+'"      },
+            {"98, 97, 114)",                "var_0000 `foo`+'bar'"  }
+        });
+    }
+    SECTION("tagged template literal with a substitution + template literal")
+    {
+        test_normalization({
+            {"tag`foo$",    "var_0000 `foo$"                    },
+            {"{a}`",        "var_0000 `foo${var_0001}`"         },
+            {" + `bar`",    "var_0000 `foo${var_0001}`+`bar`"   }
+        });
+    }
+    SECTION("call tag")
+    {
+        test_normalization({
+            {"f()",             "var_0000()"            },
+            {"`foo` + 'bar'",   "var_0000()`foo`+'bar'" }
+        });
+    }
+    SECTION("template literal after a statement head")
+    {
+        test_normalization({
+            {"if (a)",          "if(var_0000)"          },
+            {"`foo` + 'bar'",   "if(var_0000)`foobar'"  }
         });
     }
 }

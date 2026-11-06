@@ -201,7 +201,7 @@ public:
     JSRet process(size_t& bytes_in, bool external_script = false);
 
     void reset_output()
-    { ignored_id_pos = -1; }
+    { ignored_id_pos = -1; tmpl_end_pos = -1; }
 
     bool is_unescape_nesting_seen() const;
     bool is_mixed_encoding_seen() const;
@@ -316,6 +316,7 @@ private:
     JSRet literal_dq_string_start();
     JSRet literal_sq_string_start();
     JSRet literal_template_start();
+    void literal_template_end();
     JSRet literal_regex_start();
     JSRet literal_regex_end();
     JSRet literal_regex_g_open();
@@ -396,6 +397,9 @@ private:
 
     uint8_t max_template_nesting;
     VStack<uint16_t> brace_depth;
+    VStack<bool> tmpl_tagged_stack;     // tmpl_tagged of the levels with an open substitution
+    bool tmpl_tagged = false;           // the template literal at this level follows a tag
+    std::streamoff tmpl_end_pos = -1;   // output offset after an untagged template's closing '`'
     JSToken token = UNDEFINED;
     ASIGroup previous_group = ASI_OTHER;
     JSIdentifier& ident_ctx;

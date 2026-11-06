@@ -1169,7 +1169,7 @@ ALL_UNICODE    [\0-\x7F]|[\xC2-\xDF][\x80-\xBF]|(\xE0[\xA0-\xBF]|[\xE1-\xEF][\x8
 <sqstr,unesc_sqstr>{LITERAL_SQ_STRING_TEXT}   { dealias_append(); ECHO; }
 
     {LITERAL_TEMPLATE_START}                                 { EXEC(literal_template_start()) }
-<tmpll,unesc_tmpll>(\\\\){0,16}{LITERAL_TEMPLATE_END}             { dealias_append(); ECHO; BEGIN(divop); }
+<tmpll,unesc_tmpll>(\\\\){0,16}{LITERAL_TEMPLATE_END}             { literal_template_end(); }
 <tmpll,unesc_tmpll>(\\\\){0,16}{LITERAL_TEMPLATE_SUBST_START}     { EXEC(process_subst_open()) dealias_reset(); }
 <tmpll,unesc_tmpll>{HTML_TAG_SCRIPT_OPEN}                    { if (!ext_script) { opening_tag_seen = true; } ECHO; }
 <tmpll,unesc_tmpll>{HTML_TAG_SCRIPT_CLOSE}                   { EXEC(ctag_in_literal()) }
@@ -1657,9 +1657,12 @@ bool JSTokenizer::concatenate()
         pbuf->pubseekoff(-2, yyout.cur, yyout.out);
         pbuf->sgetn(tail, 2);
 
-        if (tail[1] == '+' and (tail[0] == '\'' or tail[0] == '"'))
+        bool tmpl_end = tail[0] == '`' and tmpl_end_pos == size - 1;
+
+        if (tail[1] == '+' and (tail[0] == '\'' or tail[0] == '"' or tmpl_end))
         {
             pbuf->pubseekoff(-2, yyout.cur, yyout.out);
+            tmpl_end_pos = -1;
 
             return true;
         }
@@ -1690,6 +1693,8 @@ void JSTokenizer::process_closing_brace()
         else
         {
             brace_depth.pop();
+            tmpl_tagged = tmpl_tagged_stack.top();
+            tmpl_tagged_stack.pop();
             ECHO;
             BEGIN(tmpll);
             return;
@@ -1703,6 +1708,7 @@ JSTokenizer::JSRet JSTokenizer::process_subst_open()
     if (brace_depth.size() >= max_template_nesting)
         return TEMPLATE_NESTING_OVERFLOW;
     brace_depth.push(0);
+    tmpl_tagged_stack.push(tmpl_tagged);
     token = PUNCTUATOR;
     ECHO;
     BEGIN(divop);
@@ -1715,6 +1721,8 @@ void JSTokenizer::states_reset()
         switch_to_initial();
 
     brace_depth = VStack<uint16_t>();
+    tmpl_tagged_stack = VStack<bool>();
+    tmpl_tagged = false;
     token = UNDEFINED;
     previous_group = ASI_OTHER;
 
@@ -2913,10 +2921,17 @@ JSTokenizer::JSRet JSTokenizer::literal_sq_string_start()
 
 JSTokenizer::JSRet JSTokenizer::literal_template_start()
 {
+    // right after an operand it is a tagged template, even past a line break: a call's ')' is
+    // ASI_GROUP_5, and a '}' (ASI_GROUP_2) may close a function or class used as the tag
+    bool tagged = token == IDENTIFIER or token == LITERAL or token == CLOSING_BRACKET or
+        (token == PUNCTUATOR and (previous_group == ASI_GROUP_5 or previous_group == ASI_GROUP_2));
+
     dealias_append();
     EXEC(do_semicolon_insertion(ASI_GROUP_7))
     EXEC(do_spacing(LITERAL))
-    ECHO;
+    if (!concatenate())
+        ECHO;
+    tmpl_tagged = tagged;
     set_ident_norm(true);
 
     switch (func_call_type())
@@ -2935,6 +2950,15 @@ JSTokenizer::JSRet JSTokenizer::literal_template_start()
     }
 
     return EOS;
+}
+
+void JSTokenizer::literal_template_end()
+{
+    dealias_append();
+    ECHO;
+    token = LITERAL;
+    tmpl_end_pos = tmpl_tagged ? -1 : (std::streamoff)yyout.rdbuf()->pubseekoff(0, yyout.cur, yyout.out);
+    BEGIN(divop);
 }
 
 JSTokenizer::JSRet JSTokenizer::literal_regex_start()
