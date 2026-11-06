@@ -659,6 +659,35 @@ TEST_CASE("PacketMitigator returns false on incomplete", "[mitigator]")
     CHECK_FALSE(result);
 }
 
+TEST_CASE("mitigate returns IgnoreValue on Ignore action", "[mitigator]")
+{
+    setup_mitigation_signal_handler();
+
+    SETUP_MITIGATOR(module_ignore_val, "module_ignore_val",
+    {
+        MitigationPolicy{ MitigationAction::Ignore, 1u },
+        MitigationPolicy{ MitigationAction::Abort, 3u }
+    });
+    REQUIRE(mitigator_enable_module("module_ignore_val"));
+
+    auto raise_signal = []() -> int { raise(SIGSEGV); return 42; };
+
+    const int result = module_ignore_val(IgnoreValue{-1}, raise_signal);
+    CHECK(result == -1);
+}
+
+TEST_CASE("mitigate with IgnoreValue propagates normal return", "[mitigator]")
+{
+    SETUP_MITIGATOR(module_ignore_val_normal, "module_ignore_val_normal",
+    {
+        MitigationPolicy{ MitigationAction::Ignore, 1u },
+        MitigationPolicy{ MitigationAction::Abort, 2u }
+    });
+
+    const int result = module_ignore_val_normal(IgnoreValue{-1}, []() { return 42; });
+    CHECK(result == 42);
+}
+
 TEST_CASE("signal mask is restored after mitigation", "[mitigator]")
 {
     setup_mitigation_signal_handler();

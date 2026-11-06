@@ -79,6 +79,15 @@ constexpr bool thresholds_ascending()
     return true;
 }
 
+template<const auto& policies, size_t num_policies>
+constexpr bool has_ignore_action()
+{
+    for (size_t i = 0; i < num_policies; ++i)
+        if (policies[i].action == MitigationAction::Ignore)
+            return true;
+    return false;
+}
+
 } // namespace snort
 
 #endif

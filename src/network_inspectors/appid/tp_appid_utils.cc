@@ -747,5 +747,5 @@ SETUP_MITIGATOR(tp_mitigator, "appid",
 bool do_tp_discovery(ThirdPartyAppIdContext& tp_appid_ctxt, AppIdSession& asd, IpProtocol protocol,
     Packet* p, AppidSessionDirection& direction, AppidChangeBits& change_bits)
 {
-    return tp_mitigator(tp_discovery, tp_appid_ctxt, asd, protocol, p, direction, change_bits);
+    return tp_mitigator(IgnoreValue{false}, tp_discovery, tp_appid_ctxt, asd, protocol, p, direction, change_bits);
 }

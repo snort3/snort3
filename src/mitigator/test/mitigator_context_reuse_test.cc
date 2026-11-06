@@ -583,7 +583,8 @@ TEST_GROUP(mitigator_rebuilt_packet_tests)
 
     // emulates TcpReassemblerBase::flush_to_seq(): the PDU is inspected in its own
     // context, which queues an event before a mitigated module runs and may fault
-    bool run_rebuilt(const OptTreeNode& otn, Mitigator* faulting_module = nullptr)
+    template<bool HasIgnore = false>
+    bool run_rebuilt(const OptTreeNode& otn, Mitigator<HasIgnore>* faulting_module = nullptr)
     {
         return packet_mitigator(wire->packet, [this, &otn, faulting_module]()
         {
