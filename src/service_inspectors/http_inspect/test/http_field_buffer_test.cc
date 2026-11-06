@@ -204,6 +204,8 @@ TEST(http_field_buffer_wire_domain_test, reports_only_snapshot_supported_tmp_buf
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_302));
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_304));
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_305));
+    CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_306));
+    CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_308));
 }
 
 TEST(http_field_buffer_wire_domain_test, materializes_numeric_request_facts_from_snapshot)
@@ -658,6 +660,18 @@ TEST(append_escaped_test, nonprintable_byte_escaped)
     append_escaped(out, data, 1, 256);
     CHECK_EQUAL(std::string("\\x01"), out);
     CHECK(out.find('\x01') == std::string::npos);
+}
+
+TEST(append_escaped_test, fourfold_budget_escapes_full_bounded_name)
+{
+    std::string out;
+    std::array<uint8_t, HttpEnums::MAX_FIELD_NAME_LENGTH> data;
+    data.fill(0x80);
+    append_escaped(out, data.data(), data.size(), HttpEnums::MAX_FIELD_NAME_LENGTH * 4);
+
+    UNSIGNED_LONGS_EQUAL(HttpEnums::MAX_FIELD_NAME_LENGTH * 4, out.length());
+    for (unsigned i = 0; i < HttpEnums::MAX_FIELD_NAME_LENGTH; ++i)
+        STRNCMP_EQUAL("\\x80", out.c_str() + i * 4, 4);
 }
 
 TEST(append_escaped_test, del_byte_escaped)

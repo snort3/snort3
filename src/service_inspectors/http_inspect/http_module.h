@@ -31,6 +31,7 @@
 #include "profiler/profiler.h"
 #include "search_engines/search_tool.h"
 #include "trace/trace_api.h"
+#include "utils/bits.h"
 
 #include "http_enum.h"
 #include "http_str_to_code.h"
@@ -74,6 +75,8 @@ public:
     bool script_detection = false;
     snort::LiteralSearch::Handle* script_detection_handle = nullptr;
     bool publish_request_body = true;
+    ByteBitSet denied_metacharacters;
+    bool denied_metacharacters_enabled = false;
 
     struct JsNormParam
     {

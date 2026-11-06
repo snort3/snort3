@@ -62,6 +62,45 @@ a consistent experience to detection by making flow depth independent of factors
 could easily manipulate, such as header length, chunking, compression, and encodings. The maximum
 depth is computed against normalized message body data.
 
+Denied-metacharacter enforcement follows the configured request depth. Query parameters are part
+of the request line and are always checked, but request-body parameters are checked only within
+request_depth. Bytes delivered beyond request_depth solely for MIME processing, file inspection,
+or pub/sub are not checked for denied metacharacters. This feature does not extend body delivery
+beyond the existing detection, file-inspection, and pub/sub depths.
+
+Query parameters are checked regardless of request Content-Type. Request-body parameters are
+checked only when the existing Content-Type classifier recognizes
+application/x-www-form-urlencoded. The classifier handles media-type case and parameters such as
+charset; missing, unrecognized, text/plain, JSON, and multipart Content-Type values are not treated
+as URL-encoded forms.
+
+Names and values use the URI component normalization behavior, including configured percent-u,
+UTF-8, IIS Unicode, and IIS double-decoding options. Raw delimiters are recognized before
+normalization. Each supplied inspection buffer is parsed independently, and its end terminates the
+last available value. This applies to regular, partial, depth-limited, and truncated views. A
+cumulative partial view beginning at body offset zero is reparsed in full. A later section may begin
+in the middle of a name or value. Its leading fragment ends at the first raw ampersand or the buffer
+end. If that fragment contains a raw equals, bytes after its first equals are normalized and checked
+as an available value. A match has unknown name identity because the original name cannot be
+established from that view. If the fragment has no equals, it is skipped. Fields after the first
+ampersand are parsed normally.
+
+This is best-effort section-local coverage, not continuation reconstruction. Bytes before the
+selected equals and encodings split across section boundaries can be missed. Percent escapes,
+names, and values are not retained or reconstructed across ordinary sections.
+
+Scanning retains no cross-section parsing state. An empty denied_metacharacters configuration does
+not run the scanner. Clean scans retain no feature allocation, although normalization can use
+temporary buffers. Only the first violation allocates request-owned evidence containing the
+normalized denied byte and bounded field name, which prevents later scans for that request.
+
+The first denied byte, name identity, and up to MAX_FIELD_NAME_LENGTH normalized name bytes are
+retained for event detail. Known names use the existing append_escaped() formatting. A leading-
+fragment match is rendered as `<unknown_name>` and remains distinct from a known empty name. Match
+evidence has request lifetime; the temporary-buffer cache retains only the formatted detail.
+Request lifetime prevents evidence from carrying into a later request and lets HTTP/2 materialize
+detail after its intermediate start-line context has been cleared.
+
 ==== Partial inspection
 
 include::dev_notes_partial_inspection.txt[]

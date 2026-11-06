@@ -249,6 +249,27 @@ void HttpMsgBody::analyze()
         msg_text_new.set(msg_text);
     }
 
+    if (source_id == SRC_CLIENT and params->denied_metacharacters_enabled and
+        get_header(source_id) and
+        get_header(source_id)->get_content_type() == CT_APPLICATION_X_WWW_FORM_URLENCODED and
+        request)
+    {
+        int32_t scan_length = raw_body.length();
+        if (params->request_depth >= 0)
+        {
+            if (body_octets >= params->request_depth)
+                scan_length = 0;
+            else if (scan_length > params->request_depth - body_octets)
+                scan_length = static_cast<int32_t>(params->request_depth - body_octets);
+        }
+
+        if (scan_length > 0)
+        {
+            const Field depth_limited_body(scan_length, raw_body.start());
+            request->scan_denied_metacharacters(depth_limited_body, !first_body);
+        }
+    }
+
     int32_t& pub_depth_remaining = session_data->publish_depth_remaining[source_id];
     if (pub_depth_remaining > 0)
     {

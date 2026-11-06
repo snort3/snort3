@@ -158,6 +158,7 @@ void HttpInspect::show(const SnortConfig*) const
 
     auto unreserved_chars = GetUnreservedChars(params->uri_param.unreserved_char);
     auto bad_chars = GetBadChars(params->uri_param.bad_characters);
+    auto denied_metacharacters = GetBadChars(params->denied_metacharacters);
     auto xff_headers = GetXFFHeaders(params->xff_headers);
 
     ConfigLogger::log_limit("request_depth", params->request_depth, -1);
@@ -176,6 +177,7 @@ void HttpInspect::show(const SnortConfig*) const
     ConfigLogger::log_value("max_javascript_whitespaces",
         params->js_norm_param.max_javascript_whitespaces);
     ConfigLogger::log_value("bad_characters", bad_chars.c_str());
+    ConfigLogger::log_value("denied_metacharacters", denied_metacharacters.c_str());
     ConfigLogger::log_value("ignore_unreserved", unreserved_chars.c_str());
     ConfigLogger::log_flag("percent_u", params->uri_param.percent_u);
     ConfigLogger::log_flag("utf8", params->uri_param.utf8);

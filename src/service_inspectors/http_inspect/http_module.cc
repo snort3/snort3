@@ -123,6 +123,9 @@ const Parameter HttpModule::http_params[] =
     { "bad_characters", Parameter::PT_BIT_LIST, "255", nullptr,
       "alert when any of specified bytes are present in URI after percent decoding" },
 
+    { "denied_metacharacters", Parameter::PT_BIT_LIST, "255", nullptr,
+      "alert when any of specified bytes are present in HTTP parameter values" },
+
     { "ignore_unreserved", Parameter::PT_STRING, "(optional)", nullptr,
       "do not alert when the specified unreserved characters are percent-encoded in a URI."
       "Unreserved characters are 0-9, a-z, A-Z, period, underscore, tilde, and minus." },
@@ -349,6 +352,11 @@ bool HttpModule::set(const char*, Value& val, SnortConfig*)
     else if (val.is("bad_characters"))
     {
         val.get_bits(params->uri_param.bad_characters);
+    }
+    else if (val.is("denied_metacharacters"))
+    {
+        val.get_bits(params->denied_metacharacters);
+        params->denied_metacharacters_enabled = params->denied_metacharacters.any();
     }
     else if (val.is("ignore_unreserved"))
     {

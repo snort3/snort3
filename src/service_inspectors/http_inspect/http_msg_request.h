@@ -20,9 +20,12 @@
 #ifndef HTTP_MSG_REQUEST_H
 #define HTTP_MSG_REQUEST_H
 
+#include <memory>
+
 #include "http_common.h"
 #include "http_enum.h"
 #include "http_msg_start.h"
+#include "http_param_value_scanner.h"
 #include "http_query_parser.h"
 #include "http_str_to_code.h"
 #include "http_uri.h"
@@ -55,6 +58,11 @@ public:
     ParameterMap& get_query_params();
     ParameterMap& get_body_params();
     void clear_body_params();
+    void scan_denied_metacharacters(const Field&, bool leading_name_unknown = false);
+    const HttpParamValueMatch* get_denied_metacharacter_match() const
+    {
+        return denied_metachar_evidence.get();
+    }
 
     static bool is_webdav(HttpEnums::MethodId method)
     {
@@ -81,11 +89,19 @@ private:
     static bool has_raw_control_character(const Field& line);
     bool handle_zero_nine();
     int32_t start_line_end() const;
-
+    bool denied_metacharacter_scan_required() const
+    {
+        if (!params->denied_metacharacters_enabled)
+            return false;
+        if (denied_metachar_evidence)
+            return false;
+        return true;
+    }
     Field method;
     HttpUri* uri = nullptr;
     ParameterMap* query_params = nullptr;
     ParameterMap* body_params = nullptr;
+    std::unique_ptr<HttpParamValueMatch> denied_metachar_evidence;
 };
 
 #endif

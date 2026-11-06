@@ -314,6 +314,20 @@ void HttpMsgRequest::clear_body_params()
         body_params->clear();
 }
 
+void HttpMsgRequest::scan_denied_metacharacters(const Field& data, bool leading_name_unknown)
+{
+    if (!denied_metacharacter_scan_required() or data.length() <= 0)
+        return;
+
+    denied_metachar_evidence = HttpParamValueScanner::scan(data.start(), data.length(),
+        params->denied_metacharacters, params->uri_param, leading_name_unknown);
+    if (denied_metachar_evidence)
+    {
+        HttpModule::increment_peg_counts(PEG_DENIED_METACHARACTERS);
+        create_event(EVENT_DENIED_METACHARACTERS);
+    }
+}
+
 void HttpMsgRequest::gen_events()
 {
     if (session_data->partial_flush[source_id])
@@ -321,6 +335,9 @@ void HttpMsgRequest::gen_events()
 
     if (*transaction->get_infractions(source_id) & INF_BAD_REQ_LINE)
         return;
+
+    if (uri)
+        scan_denied_metacharacters(uri->get_query());
 
     const bool zero_nine = *transaction->get_infractions(source_id) & INF_ZERO_NINE_REQ;
 

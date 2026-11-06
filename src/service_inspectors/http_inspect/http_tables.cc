@@ -372,6 +372,7 @@ const RuleMap HttpModule::http_events[] =
     { EVENT_UNSAFE_CHARACTERS_IN_HEADER, "unsafe character present in HTTP header" },
     { EVENT_MALFORMED_HEADER,           "malformed HTTP header present" },
     { EVENT_CONTENT_TYPE_NOT_ALLOWED,   "Content-Type not allowed" },
+    { EVENT_DENIED_METACHARACTERS,      "denied metacharacters present" },
     { 0, nullptr }
 };
 
@@ -432,6 +433,7 @@ const PegInfo HttpModule::peg_names[PEG_COUNT_MAX+1] =
     { CountType::SUM, "request_line_not_valid", "total number of requests with an invalid request line format" },
     { CountType::SUM, "content_type_not_allowed", "total number of requests with a disallowed Content-Type" },
     { CountType::SUM, "max_header_value_exceeded", "total number of HTTP messages with a header value exceeding the configured maximum length" },
+    { CountType::SUM, "denied_metacharacters", "total number of HTTP requests flagged for denied metacharacters" },
     { CountType::END, nullptr, nullptr }
 };
 

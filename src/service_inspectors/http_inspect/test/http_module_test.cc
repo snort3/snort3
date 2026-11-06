@@ -32,6 +32,8 @@
 #include "service_inspectors/http_inspect/http_str_to_code.h"
 #include "service_inspectors/http_inspect/http_test_manager.h"
 
+#include <memory>
+
 #include <CppUTest/CommandLineTestRunner.h>
 #include <CppUTest/TestHarness.h>
 #include <CppUTestExt/MockSupport.h>
@@ -45,7 +47,10 @@ namespace snort
 void ParseWarning(WarningGroup, const char*, ...) {}
 void ParseError(const char*, ...) {}
 
-void Value::get_bits(std::bitset<256ul>&) const {}
+static ByteBitSet configured_bits;
+
+void Value::get_bits(ByteBitSet& bits) const
+{ bits = configured_bits; }
 void Value::set_first_token() {}
 bool Value::get_next_csv_token(std::string&) { return false; }
 bool Value::get_next_token(std::string& ) { return false; }
@@ -80,6 +85,15 @@ snort::SearchTool* js_create_mpse_tag_type() { return nullptr; }
 snort::SearchTool* js_create_mpse_tag_attr() { return nullptr; }
 
 int64_t Parameter::get_int(char const*) { return 0; }
+
+static bool set_denied_metacharacters(HttpModule& mod)
+{
+    const Parameter param = { "denied_metacharacters", Parameter::PT_BIT_LIST, "255", nullptr,
+        "test parameter" };
+    Value value("");
+    value.set(&param);
+    return mod.set("http_inspect.denied_metacharacters", value, nullptr);
+}
 
 TEST_GROUP(http_peg_count_test)
 {
@@ -131,6 +145,74 @@ TEST(http_peg_count_test, zero_out)
     HttpModule::increment_peg_counts(PEG_INSPECT);
     counts = mod.get_counts();
     CHECK(counts[PEG_INSPECT] == 1);
+}
+
+TEST_GROUP(http_config_test)
+{
+    HttpModule mod;
+
+    void setup() override
+    {
+        configured_bits.reset();
+        CHECK(mod.begin("http_inspect", 0, nullptr));
+    }
+};
+
+TEST(http_config_test, denied_metacharacters_default_empty)
+{
+    std::unique_ptr<const HttpParaList> params(mod.get_once_params());
+    CHECK(params->denied_metacharacters.none());
+    CHECK_FALSE(params->denied_metacharacters_enabled);
+}
+
+TEST(http_config_test, denied_metacharacters_loads_byte_endpoints)
+{
+    configured_bits.set(0);
+    configured_bits.set(255);
+
+    CHECK(set_denied_metacharacters(mod));
+
+    std::unique_ptr<const HttpParaList> params(mod.get_once_params());
+    CHECK(params->denied_metacharacters[0]);
+    CHECK(params->denied_metacharacters[255]);
+    CHECK(params->denied_metacharacters_enabled);
+    LONGS_EQUAL(2, params->denied_metacharacters.count());
+}
+
+TEST(http_config_test, denied_metacharacters_do_not_carry_across_configuration)
+{
+    configured_bits.set(92);
+
+    CHECK(set_denied_metacharacters(mod));
+
+    delete mod.get_once_params();
+    CHECK(mod.begin("http_inspect", 0, nullptr));
+
+    std::unique_ptr<const HttpParaList> params(mod.get_once_params());
+    CHECK(params->denied_metacharacters.none());
+    CHECK_FALSE(params->denied_metacharacters_enabled);
+}
+
+TEST(http_config_test, denied_metacharacters_are_isolated_per_module)
+{
+    HttpModule other_mod;
+    CHECK(other_mod.begin("http_inspect", 0, nullptr));
+
+    configured_bits.set(1);
+    CHECK(set_denied_metacharacters(mod));
+
+    configured_bits.reset();
+    configured_bits.set(127);
+    CHECK(set_denied_metacharacters(other_mod));
+
+    std::unique_ptr<const HttpParaList> params(mod.get_once_params());
+    std::unique_ptr<const HttpParaList> other_params(other_mod.get_once_params());
+    CHECK(params->denied_metacharacters[1]);
+    CHECK_FALSE(params->denied_metacharacters[127]);
+    CHECK(params->denied_metacharacters_enabled);
+    CHECK_FALSE(other_params->denied_metacharacters[1]);
+    CHECK(other_params->denied_metacharacters[127]);
+    CHECK(other_params->denied_metacharacters_enabled);
 }
 
 int main(int argc, char** argv)

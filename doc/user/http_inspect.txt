@@ -484,6 +484,58 @@ directories to be separated by backslashes:
 backslash_to_slash is turned on by default. It replaces all the backslashes
 with slashes during normalization.
 
+===== denied_metacharacters
+
+The denied_metacharacters option checks HTTP request parameter values for
+configured bytes and generates alert 119:308 when a match is found. The
+option uses the same byte-list syntax as bad_characters. For example:
+
+    denied_metacharacters = "0x00 0x0a 0x0d 0x5c"
+
+The configured denied-byte list applies to query values and URL-encoded
+request-body values, not parameter names or response data. Query values are
+checked regardless of Content-Type. Request-body values are checked only when
+the existing Content-Type classifier recognizes
+application/x-www-form-urlencoded, including case and media-type parameters.
+Missing, unrecognized, text, JSON, and multipart Content-Type values are not
+treated as URL-encoded forms. Raw ampersands separate parameters and the first
+raw equals sign separates a name from its value before decoding occurs.
+
+Names and values follow the configured URI component normalization behavior,
+including percent-u, UTF-8, IIS Unicode, and IIS double decoding. Raw plus is
+not converted to space by this component normalization path. Malformed
+percent escapes are retained according to that same normalization behavior
+and do not consume a following raw parameter delimiter.
+
+The end of each supplied inspection buffer acts as the end of its last
+available value. This includes partial, depth-limited, and truncated views. A
+later body section can start in the middle of a name or value. Its leading
+fragment is bounded by the first raw ampersand or the buffer end. If that
+fragment contains a raw equals, bytes after its first equals are checked as an
+available value. Otherwise the fragment is skipped. Fields after the first
+ampersand are parsed normally.
+
+Names, values, and percent escapes are not reconstructed across ordinary
+section boundaries. Consequently, bytes before the selected equals and
+encodings split across sections can be missed. Checking a leading fragment is
+best-effort coverage and does not imply that http_inspect reconstructed the
+parameter or interpreted it identically to the server.
+
+The event detail reports the first denied byte and its normalized field name
+as `Metacharacter Used: %XX name: NAME`. If a match comes from a later
+section's leading fragment, the original name is unavailable and detail uses
+`name: <unknown_name>`. This is distinct from a known empty name, which is
+shown without content after `name:`. Known names use regular HTTP detail
+escaping and are limited to 100 normalized bytes before escaping.
+
+The option is empty and disabled by default. When empty, http_inspect does not
+traverse or decode parameters for this feature. Query checking is independent
+of request_depth, but request-body checking is limited by request_depth.
+Partial body inspection reinspects the cumulative view from the start of the
+current section. The retained first hit stops later feature scans for that
+request, while ordinary HTTP event suppression can independently suppress
+events on the same flow.
+
 ==== CONNECT processing
 
 The HTTP CONNECT method is used by a client to establish a tunnel to a destination via an HTTP proxy

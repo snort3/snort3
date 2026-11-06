@@ -36,6 +36,14 @@ add_cpputest( http_module_test
         ../../../framework/module.cc
 )
 
+add_cpputest( http_param_value_scanner_test
+    SOURCES
+        ../http_field.cc
+        ../http_param_value_scanner.cc
+        ../http_tables.cc
+        ../http_uri_norm.cc
+)
+
 add_cpputest( http_msg_head_shared_util_test
     SOURCES
         ../http_field.cc

@@ -66,6 +66,8 @@ set (FILE_LIST
     http_normalizers.cc
     http_normalizers.h
     http_param.h
+    http_param_value_scanner.cc
+    http_param_value_scanner.h
     http_query_parser.cc
     http_query_parser.h
     http_stream_splitter.h

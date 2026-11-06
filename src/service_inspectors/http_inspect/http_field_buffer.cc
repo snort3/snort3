@@ -461,6 +461,15 @@ struct HttpBufferSource
 
         return {};
     }
+
+    const HttpParamValueMatch* denied_metacharacter_match() const
+    {
+        if (!has_section())
+            return nullptr;
+
+        const HttpMsgRequest* const request = section->get_request();
+        return request ? request->get_denied_metacharacter_match() : nullptr;
+    }
 };
 
 static void fill_slot_from_bytes(HttpTmpBuffer& slot, HttpBufferSource::Bytes b)
@@ -780,6 +789,33 @@ static void compute_detail_119_306(const HttpBufferSource& src, HttpTmpBufferCac
         reinterpret_cast<const uint8_t*>(slot.text.c_str()));
 }
 
+static void compute_detail_119_308(const HttpBufferSource& src, HttpTmpBufferCache&,
+    HttpTmpBuffer& slot, const HttpBufferInfo&)
+{
+    const HttpParamValueMatch* const match = src.denied_metacharacter_match();
+    if (!match)
+        slot.text = "No metacharacter detail available";
+    else
+    {
+        static constexpr char hex[] = "0123456789ABCDEF";
+        slot.text = "Metacharacter Used: %";
+        slot.text.push_back(hex[match->value >> 4]);
+        slot.text.push_back(hex[match->value & 0x0F]);
+        slot.text.append(" name:");
+        if (match->name_length < 0)
+            slot.text.append(" <unknown_name>");
+        else if (match->name_length > 0)
+        {
+            slot.text.push_back(' ');
+            append_escaped(slot.text, match->name.data(), match->name_length,
+                HttpEnums::MAX_FIELD_NAME_LENGTH * 4);
+        }
+    }
+
+    slot.field.set(static_cast<int32_t>(slot.text.length()),
+        reinterpret_cast<const uint8_t*>(slot.text.c_str()));
+}
+
 // ---------------------------------------------------------------------------
 // Descriptor table and shared materializer
 // ---------------------------------------------------------------------------
@@ -815,6 +851,7 @@ static const TmpBufferDescriptor tmp_buffer_desc[HTTP_TMP_BUFFER_CNT] =
     { compute_detail_119_304,       false }, // DETAIL_119_304
     { compute_detail_119_305,       false }, // DETAIL_119_305
     { compute_detail_119_306,       false }, // DETAIL_119_306
+    { compute_detail_119_308,       false }, // DETAIL_119_308
 };
 
 static const Field& materialize(const HttpBufferSource& src, const HttpBufferInfo& buf)
