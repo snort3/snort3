@@ -329,7 +329,7 @@ bool main_packet_threads_fully_paused()
 
     for ( unsigned i = 0; i < max_pigs; ++i )
     {
-        Analyzer* analyzer = pigs[i].analyzer;
+        const Analyzer* analyzer = pigs[i].analyzer;
 
         if ( !analyzer )
             continue;

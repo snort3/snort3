@@ -104,6 +104,7 @@ FileCacheClearStatus FileService::get_file_cache_clear_status()
     return FileCacheClearStatus::READY;
 }
 
+// cppcheck-suppress unusedFunction ; installed file-cache API entry point
 FileCacheClearResult FileService::clear_file_cache()
 {
     FileCacheClearResult result;
