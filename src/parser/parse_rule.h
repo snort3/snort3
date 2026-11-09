@@ -51,7 +51,12 @@ OptTreeNode* parse_rule_open(snort::SnortConfig*, RuleTreeNode&, bool stub = fal
 void parse_rule_close(snort::SnortConfig*, RuleTreeNode&, OptTreeNode*);
 void parse_rule_process_rtn(RuleTreeNode*);
 int parse_rule_finish_ports(snort::SnortConfig*, RuleTreeNode*, OptTreeNode*);
+void parse_rule_inc_head_count();
 void parse_rule_dec_head_count();
+
+#ifdef UNIT_TEST
+int parse_rule_get_head_count();
+#endif
 
 #endif
 

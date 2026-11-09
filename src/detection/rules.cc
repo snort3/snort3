@@ -110,6 +110,26 @@ void RuleStateMap::apply(
     if ( clone_policy )
         clone_policy->rules_shared++;
 
+    // policy 0 RTNs stay distinct until reduce_rtns: clones resolve their variable names
+    if ( ips_num and !sc->dump_rule_info() )
+    {
+        const RuleTreeNode* c_rtn = getRtnFromOtn(otn, ips_num);
+
+        if ( RuleTreeNode* e_rtn = find_rtn(sc, t_rtn, ips_num) )
+        {
+            DestroyRuleTreeNode(t_rtn);
+
+            if ( e_rtn != c_rtn )
+                share_rtn(sc, otn, e_rtn, ips_num);
+
+            return;
+        }
+
+        // other rules keep the shared RTN, so this rule adds a header
+        if ( c_rtn and c_rtn->otnRefCount > 1 )
+            parse_rule_inc_head_count();
+    }
+
     addRtnToOtn(sc, otn, t_rtn, ips_num);
 }
 
@@ -258,6 +278,10 @@ struct RuleStateMapTestAccess
     static bool update_rtn(RuleStateMap& states, SnortConfig* sc, IpsPolicy* policy,
         RuleTreeNode* rtn, const RuleState& state)
     { return states.update_rtn(sc, policy, rtn, state); }
+
+    static void apply(RuleStateMap& states, SnortConfig* sc, OptTreeNode* otn, unsigned ips_num,
+        const RuleState& state)
+    { states.apply(sc, otn, ips_num, state); }
 };
 
 TEST_CASE("RuleStateMap update_rtn rejects action variable without policy", "[RuleStateMap]")
@@ -327,6 +351,188 @@ TEST_CASE("RuleStateMap failed update cleanup keeps source RTN header", "[RuleSt
 
     clone_cleanup.reset();
     CHECK(source.header->action == "alert");
+}
+
+// SnortConfig sets the current policies to its own, so put them back after it is gone
+struct RuleStateTestPolicies
+{
+    ~RuleStateTestPolicies()
+    {
+        set_network_policy(net);
+        set_network_parse_policy(parse_net);
+        set_inspection_policy(ins);
+        set_ips_policy(ips);
+    }
+
+    NetworkPolicy* net = get_network_policy();
+    NetworkPolicy* parse_net = get_network_parse_policy();
+    InspectionPolicy* ins = get_inspection_policy();
+    IpsPolicy* ips = get_ips_policy();
+};
+
+struct RuleStateTestRules
+{
+    RuleStateTestRules() : table(sfvt_alloc_table(), sfvt_free_table)
+    {
+        ready = PortObjectAddPortAny(ports) == 0 and
+            sfvt_add_str(table.get(), "test_net [10.1.0.0/16,10.2.0.0/16,10.3.0.0/16]", &net)
+            == SFIP_SUCCESS;
+    }
+
+    ~RuleStateTestRules()
+    {
+        for ( auto& otn : otns )
+        {
+            for ( PolicyId id = 0; id < otn.proto_node_num; ++id )
+            {
+                if ( RuleTreeNode* rtn = deleteRtnFromOtn(&otn, id, &sc, false) )
+                    DestroyRuleTreeNode(rtn);
+            }
+        }
+        PortObjectFree(ports);
+    }
+
+    RuleStateTestRules(const RuleStateTestRules&) = delete;
+    RuleStateTestRules& operator=(const RuleStateTestRules&) = delete;
+
+    void add_rule(OptTreeNode& otn, PolicyId id = 0, uint8_t action = 0)
+    {
+        RuleTreeNode* rtn = new RuleTreeNode;
+        rtn->sip = sfvar_create_alias(net, net->name);
+        rtn->dip = sfvar_create_alias(net, net->name);
+        rtn->src_portobject = rtn->dst_portobject = ports;
+        rtn->header = new RuleHeader("alert");
+        rtn->listhead = get_rule_list(&sc, "alert");
+        rtn->action = action;
+        rtn->set_enabled();
+        addRtnToOtn(&sc, &otn, rtn, id);
+    }
+
+    void apply(OptTreeNode& otn, unsigned ips_num, uint8_t action = 0)
+    {
+        const RuleState state = { "alert", action, 0, IpsPolicy::ENABLED };
+        RuleStateMapTestAccess::apply(states, &sc, &otn, ips_num, state);
+    }
+
+    RuleStateTestPolicies policies;
+    SnortConfig sc;
+    std::unique_ptr<vartable_t, decltype(&sfvt_free_table)> table;
+    sfip_var_t* net = nullptr;
+    PortObject* ports = PortObjectNew();
+    bool ready = false;
+    RuleStateMap states;
+    OptTreeNode otns[4];
+};
+
+TEST_CASE("RuleStateMap apply shares equal RTNs outside the default policy", "[RuleStateMap]")
+{
+    // Regression for an IP list copy per rule state per policy held until reduce_rtns
+    RuleStateTestRules rules;
+    REQUIRE(rules.ready);
+    const int heads = parse_rule_get_head_count();
+
+    for ( auto& otn : rules.otns )
+    {
+        rules.add_rule(otn);
+        rules.apply(otn, 0);
+        rules.apply(otn, 1);
+    }
+
+    const RuleTreeNode* shared = getRtnFromOtn(&rules.otns[0], 1);
+    REQUIRE(shared);
+
+    for ( const auto& otn : rules.otns )
+        CHECK(getRtnFromOtn(&otn, 1) == shared);
+
+    CHECK(shared->otnRefCount == 4);
+    CHECK(getRtnFromOtn(&rules.otns[0], 0) != getRtnFromOtn(&rules.otns[1], 0));
+
+    // four counted clones, one RTN kept
+    CHECK(parse_rule_get_head_count() == heads + 1);
+}
+
+TEST_CASE("RuleStateMap apply keeps the RTN when a state is applied again", "[RuleStateMap]")
+{
+    RuleStateTestRules rules;
+    REQUIRE(rules.ready);
+
+    OptTreeNode& otn = rules.otns[0];
+    rules.add_rule(otn);
+    rules.apply(otn, 1);
+
+    const RuleTreeNode* first = getRtnFromOtn(&otn, 1);
+    REQUIRE(first);
+
+    rules.apply(otn, 1);
+    const RuleTreeNode* again = getRtnFromOtn(&otn, 1);
+    REQUIRE(again);
+    CHECK(again == first);
+    CHECK(again->otnRefCount == 1);
+}
+
+TEST_CASE("RuleStateMap apply keeps distinct RTNs", "[RuleStateMap]")
+{
+    RuleStateTestRules rules;
+    REQUIRE(rules.ready);
+    rules.add_rule(rules.otns[0]);
+    rules.add_rule(rules.otns[1]);
+
+    SECTION("different actions")
+    {
+        rules.apply(rules.otns[0], 1, 0);
+        rules.apply(rules.otns[1], 1, 1);
+    }
+    SECTION("rule dump modes")
+    {
+        rules.sc.run_flags |= RUN_FLAG__DUMP_RULE_STATE;
+        rules.apply(rules.otns[0], 1);
+        rules.apply(rules.otns[1], 1);
+    }
+    CHECK(getRtnFromOtn(&rules.otns[0], 1) != getRtnFromOtn(&rules.otns[1], 1));
+}
+
+TEST_CASE("RuleStateMap apply counts the headers of shared RTNs", "[RuleStateMap]")
+{
+    // Regression for chain headers lost when a rule leaves a shared RTN
+    RuleStateTestRules rules;
+    REQUIRE(rules.ready);
+
+    for ( uint8_t action = 0; action < 3; ++action )
+        rules.add_rule(rules.otns[action], 1, action);
+    rules.add_rule(rules.otns[3], 1, 1);
+
+    const int heads = parse_rule_get_head_count();
+    rules.apply(rules.otns[0], 1, 1);
+    REQUIRE(getRtnFromOtn(&rules.otns[0], 1) == getRtnFromOtn(&rules.otns[1], 1));
+    CHECK(parse_rule_get_head_count() == heads - 1);
+
+    SECTION("a rule leaves for a new RTN")
+    {
+        rules.apply(rules.otns[1], 1, 0);
+        const RuleTreeNode* kept = getRtnFromOtn(&rules.otns[0], 1);
+        const RuleTreeNode* left = getRtnFromOtn(&rules.otns[1], 1);
+        REQUIRE(kept);
+        REQUIRE(left);
+        CHECK(kept->action == 1);
+        CHECK(left->action == 0);
+        CHECK(parse_rule_get_head_count() == heads);
+    }
+    SECTION("a rule leaves for an equal RTN")
+    {
+        rules.apply(rules.otns[1], 1, 2);
+        CHECK(getRtnFromOtn(&rules.otns[1], 1) == getRtnFromOtn(&rules.otns[2], 1));
+        CHECK(parse_rule_get_head_count() == heads - 1);
+    }
+    SECTION("reduce_rtns moves every rule off a shared RTN")
+    {
+        RuleTreeNode* rtn = getRtnFromOtn(&rules.otns[3], 1);
+        REQUIRE(rtn);
+        share_rtn(&rules.sc, &rules.otns[0], rtn, 1);
+        CHECK(parse_rule_get_head_count() == heads - 1);
+        share_rtn(&rules.sc, &rules.otns[1], rtn, 1);
+        CHECK(parse_rule_get_head_count() == heads - 2);
+        CHECK(rtn->otnRefCount == 3);
+    }
 }
 
 #endif

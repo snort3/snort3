@@ -508,7 +508,7 @@ void ParseRules(SnortConfig* sc)
     }
 }
 
-static RuleTreeNode* find_rtn(
+RuleTreeNode* find_rtn(
     SnortConfig* sc, RuleTreeNode* rtn, PolicyId id)
 {
     if ( sc->rtn_hash_table )
@@ -518,6 +518,18 @@ static RuleTreeNode* find_rtn(
     }
 
     return nullptr;
+}
+
+void share_rtn(SnortConfig* sc, OptTreeNode* otn, RuleTreeNode* rtn, PolicyId id)
+{
+    const RuleTreeNode* cur = getRtnFromOtn(otn, id);
+    assert(cur != rtn);
+
+    // a header goes away unless other rules still use the replaced RTN
+    if ( !cur or cur->otnRefCount == 1 )
+        parse_rule_dec_head_count();
+
+    addRtnToOtn(sc, otn, rtn, id);
 }
 
 static void reduce_rtns(SnortConfig* sc)
@@ -537,10 +549,7 @@ static void reduce_rtns(SnortConfig* sc)
             auto ext_rtn = find_rtn(sc, act_rtn, pid);
 
             if ( ext_rtn and ext_rtn != act_rtn )
-            {
-                addRtnToOtn(sc, otn, ext_rtn, pid);
-                parse_rule_dec_head_count();
-            }
+                share_rtn(sc, otn, ext_rtn, pid);
         }
     }
 

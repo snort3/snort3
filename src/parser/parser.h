@@ -67,6 +67,8 @@ int addRtnToOtn(snort::SnortConfig*, OptTreeNode*, RuleTreeNode*, PolicyId);
 
 void set_strict_rtn_reduction(bool);
 bool same_headers(const RuleTreeNode*, const RuleTreeNode*);
+RuleTreeNode* find_rtn(snort::SnortConfig*, RuleTreeNode*, PolicyId);
+void share_rtn(snort::SnortConfig*, OptTreeNode*, RuleTreeNode*, PolicyId);
 RuleTreeNode* deleteRtnFromOtn(OptTreeNode*, snort::SnortConfig* sc = nullptr);
 RuleTreeNode* deleteRtnFromOtn(OptTreeNode*, PolicyId, snort::SnortConfig* sc = nullptr, bool remove = true);
 

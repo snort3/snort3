@@ -1560,6 +1560,11 @@ int parse_rule_finish_ports(SnortConfig* sc, RuleTreeNode* rtn, OptTreeNode* otn
     return 0;
 }
 
+void parse_rule_inc_head_count()
+{
+    head_count++;
+}
+
 void parse_rule_dec_head_count()
 {
     head_count--;
@@ -1568,6 +1573,9 @@ void parse_rule_dec_head_count()
 #ifdef UNIT_TEST
 #include "catch/snort_catch.h"
 #include "log/log_errors.h"
+
+int parse_rule_get_head_count()
+{ return head_count; }
 
 static void reset_parse_rule_ignore()
 { s_ignore = false; }
