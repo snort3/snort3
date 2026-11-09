@@ -688,6 +688,41 @@ TEST_CASE("mitigate with IgnoreValue propagates normal return", "[mitigator]")
     CHECK(result == 42);
 }
 
+TEST_CASE("mitigate calls MitigationCleanup on Ignore action", "[mitigator]")
+{
+    setup_mitigation_signal_handler();
+
+    SETUP_MITIGATOR(module_cleanup, "module_cleanup",
+    {
+        MitigationPolicy{ MitigationAction::Ignore, 1u },
+        MitigationPolicy{ MitigationAction::Abort, 3u }
+    });
+    REQUIRE(mitigator_enable_module("module_cleanup"));
+
+    bool cleaned = false;
+    auto raise_signal = []() -> int { raise(SIGSEGV); return 42; };
+
+    const int result = module_cleanup(MitigationCleanup{[&]() -> int
+        { cleaned = true; return -1; }}, raise_signal);
+    CHECK(result == -1);
+    CHECK(cleaned);
+}
+
+TEST_CASE("mitigate with MitigationCleanup propagates normal return", "[mitigator]")
+{
+    SETUP_MITIGATOR(module_cleanup_normal, "module_cleanup_normal",
+    {
+        MitigationPolicy{ MitigationAction::Ignore, 1u },
+        MitigationPolicy{ MitigationAction::Abort, 2u }
+    });
+
+    bool cleaned = false;
+    const int result = module_cleanup_normal(MitigationCleanup{[&]() -> int
+        { cleaned = true; return -1; }}, []() { return 42; });
+    CHECK(result == 42);
+    CHECK_FALSE(cleaned);
+}
+
 TEST_CASE("signal mask is restored after mitigation", "[mitigator]")
 {
     setup_mitigation_signal_handler();

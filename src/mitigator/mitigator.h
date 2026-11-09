@@ -44,6 +44,9 @@ namespace snort
 template<typename T>
 struct IgnoreValue;
 
+template<typename C>
+struct MitigationCleanup;
+
 void mitigation_handle_signal(int32_t sig);
 
 SO_PUBLIC void mitigator_save_pre_signal_mask(const sigset_t& mask);
@@ -76,6 +79,7 @@ template<typename F, typename... Args>
 SO_PUBLIC decltype(auto) mitigate(const MitigationConfig& config, F&& func, Args&&... args)
 {
     using Result = std::invoke_result_t<F, Args...>;
+
     try
     {
         if constexpr ( std::is_void_v<Result> )
@@ -121,6 +125,7 @@ template<typename T, typename F, typename... Args>
 SO_PUBLIC decltype(auto) mitigate(const MitigationConfig& config, IgnoreValue<T> ignore_val, F&& func, Args&&... args)
 {
     using Result = std::invoke_result_t<F, Args...>;
+
     static_assert(!std::is_void_v<Result>, "IgnoreValue cannot be used with void functions");
     static_assert(!std::is_reference_v<Result>,
         "IgnoreValue cannot be used with functions returning references; a safe default reference cannot be synthesized");
@@ -157,6 +162,51 @@ SO_PUBLIC decltype(auto) mitigate(const MitigationConfig& config, IgnoreValue<T>
     return static_cast<Result>(ignore_val.value);
 }
 
+template<typename C, typename F, typename... Args>
+SO_PUBLIC decltype(auto) mitigate(const MitigationConfig& config,
+    MitigationCleanup<C> cleanup, F&& func, Args&&... args)
+{
+    using Result = std::invoke_result_t<F, Args...>;
+    using CleanupResult = std::invoke_result_t<C>;
+
+    static_assert(std::is_convertible_v<CleanupResult, Result>,
+        "MitigationCleanup return type must be convertible to wrapped function's return type");
+
+    try
+    {
+        return func(std::forward<Args>(args)...);
+    }
+    catch ( MitigationException& )
+    {
+        ++mitigator_stats.signals_received;
+        const auto action = process_context(config);
+
+        switch( action )
+        {
+        case MitigationAction::Ignore:
+            ++mitigator_stats.actions_ignore;
+            WarningMessage("Mitigation action IGNORE applied to module %.*s\n",
+                static_cast<int>(config.module.size()), config.module.data());
+            DetectionEngine::queue_event(GID_MITIGATOR, MITIGATOR_EVENT_SIGNAL_IGNORED);
+            break;
+        case MitigationAction::Block:       // fallthrough
+        case MitigationAction::Drop:
+            cleanup.cleanup();
+            DetectionEngine::set_packet_abandoned();
+            throw MitigationActionException(action, config.module);
+        case MitigationAction::Undefined:   // fallthrough
+        case MitigationAction::Abort:
+            mitigator_disable();
+            abort();
+        }
+    }
+
+    if constexpr ( !std::is_void_v<Result> )
+        return static_cast<Result>(cleanup.cleanup());;
+
+    cleanup.cleanup();
+}
+
 inline void handle_mitigation_action(Packet* p, const MitigationActionException& e)
 {
     switch ( e.get_action() )
@@ -190,7 +240,7 @@ struct SO_PUBLIC Mitigator
     {
         using Result = std::invoke_result_t<F, Args...>;
         static_assert(!HasIgnore || std::is_void_v<Result>,
-            "non-void function wrapped by a mitigator with Ignore policy requires IgnoreValue");
+            "non-void function wrapped by a mitigator with Ignore policy requires IgnoreValue or MitigationCleanup");
         return mitigate(config, std::forward<F>(f), std::forward<Args>(args)...);
     }
 
@@ -200,6 +250,15 @@ struct SO_PUBLIC Mitigator
         static_assert(HasIgnore,
             "IgnoreValue is only meaningful for mitigators with Ignore policy");
         return mitigate(config, ignore_val, std::forward<F>(f), std::forward<Args>(args)...);
+    }
+
+    template<typename C, typename F, typename... Args>
+    decltype(auto) operator()(MitigationCleanup<C> cleanup, F&& f, Args&&... args)
+    {
+        static_assert(HasIgnore,
+            "MitigationCleanup is only meaningful for mitigators with Ignore policy");
+        return mitigate(config, std::move(cleanup),
+            std::forward<F>(f), std::forward<Args>(args)...);
     }
 };
 

@@ -67,8 +67,24 @@ Available MitigationActions (in ascending severity order):
         MitigationPolicy{ MitigationAction::Abort, 2u }
     });
 
+    // Bare — void functions, or non-void where default-constructed Result is acceptable
+    my_mitigator(myfunction1, arg1, arg2, ...);
     auto r = my_mitigator(myfunction2, arg1, arg2, ...);
-    auto r = my_mitigator([](){ return 10; });
+
+    // IgnoreValue — specific default value on Ignore, no cleanup
+    auto r = my_mitigator(IgnoreValue{-1}, myfunction2, arg1, arg2, ...);
+
+    // MitigationCleanup — cleanup lambda runs on Ignore, Drop, and Block.
+    // If the lambda returns a value convertible to the wrapped function's return type,
+    // that value is used as the default on Ignore. If the lambda returns void, the
+    // default-constructed Result is used instead.
+    auto r = my_mitigator(MitigationCleanup{[&]()
+    {
+        // restore any partially-modified state
+        cleanup_session(session);
+        return false;
+    }},
+    myfunction2, arg1, arg2, ...);
 
 ==== Packet Mitigator
 
@@ -130,3 +146,45 @@ would otherwise be taken.
 WARNING: Client module must ensure objects in its local try/catch block, and
 between the local mitigation and Analyzer do follow RAII approach to support
 correct stack unwinding.
+
+WARNING: A mitigated crash can leave the wrapped function's context
+partially initialized. When state must be cleaned up (e.g. flags reset,
+sessions invalidated), use `MitigationCleanup` to provide a cleanup callback
+that runs on every recoverable action (Ignore, Drop, Block), before
+the default value is returned or the exception propagates.
+
+==== AppID Policy
+
+The AppID mitigator wraps third-party discovery (`tp_discovery`) where crashes
+originate from opaque third-party library code. The policy is Ignore → Block →
+Abort with no Drop tier:
+
+    MitigationPolicy{ MitigationAction::Ignore, 3u },
+    MitigationPolicy{ MitigationAction::Block, 11u },
+    MitigationPolicy{ MitigationAction::Abort, 12u }
+
+Effective behavior: signals 1-3 Ignore, signals 4-11 Block (8 blocks),
+signal 12 Abort.
+
+**Why no Drop.** Drop is counterproductive for AppID. TCP retransmits
+reintroduce the same packet that caused the crash, burning through the
+threshold without progress. UDP has no retransmit, so a drop is effectively a
+silent flow kill with no DAQ-level cleanup. Block is strictly more useful: it
+kills the offending flow at the DAQ, stops the crash-inducing traffic pattern,
+and gives the operator time to act.
+
+**Threshold rationale.**
+
+* Ignore (3): absorb sporadic crashes across different flows.
+  `MitigationCleanup` resets the reinspect flag and the third-party session,
+  keeping the `AppIdSession` consistent. Each Ignore logs a warning so the
+  operator is aware.
+* Block (11): if crashes continue beyond the Ignore window, the problem is
+  likely a systematic bug triggered by a specific traffic pattern. Blocking the
+  offending flows contains the damage and prevents further crashes from that
+  pattern. The wide window (8 Blocks) gives the operator time to observe
+  the warnings and take corrective action (e.g. restart Snort, update the
+  third-party library).
+* Abort (12): once the Block window is exhausted, the process terminates.
+  Serves as a safeguard: if crashes persist after blocking flows, the
+  condition is not traffic-specific and is unrecoverable.

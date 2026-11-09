@@ -35,6 +35,15 @@ struct IgnoreValue
 template<typename T>
 IgnoreValue(T) -> IgnoreValue<T>;
 
+template<typename C>
+struct MitigationCleanup
+{
+    C cleanup;
+};
+
+template<typename C>
+MitigationCleanup(C) -> MitigationCleanup<C>;
+
 } // namespace snort
 
 #ifdef CRASH_MITIGATOR
@@ -65,6 +74,10 @@ IgnoreValue(T) -> IgnoreValue<T>;
                                                                         \
         template<typename T, typename F, typename... A>                 \
         decltype(auto) operator()(snort::IgnoreValue<T>, F&& _f, A&&... _a) const \
+            { return std::forward<F>(_f)(std::forward<A>(_a)...); }     \
+                                                                        \
+        template<typename C, typename F, typename... A>                \
+        decltype(auto) operator()(snort::MitigationCleanup<C>, F&& _f, A&&... _a) const \
             { return std::forward<F>(_f)(std::forward<A>(_a)...); }     \
     };                                                                  \
     constexpr mitigator_name##_type_ mitigator_name {}

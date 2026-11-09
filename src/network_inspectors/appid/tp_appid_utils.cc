@@ -740,12 +740,20 @@ static bool tp_discovery(ThirdPartyAppIdContext& tp_appid_ctxt, AppIdSession& as
 
 SETUP_MITIGATOR(tp_mitigator, "appid",
 {
-    MitigationPolicy{ MitigationAction::Ignore, 1u },
-    MitigationPolicy{ MitigationAction::Abort, 2u }
+    MitigationPolicy{ MitigationAction::Ignore, 3u },
+    MitigationPolicy{ MitigationAction::Block, 11u },
+    MitigationPolicy{ MitigationAction::Abort, 12u }
 });
 
 bool do_tp_discovery(ThirdPartyAppIdContext& tp_appid_ctxt, AppIdSession& asd, IpProtocol protocol,
     Packet* p, AppidSessionDirection& direction, AppidChangeBits& change_bits)
 {
-    return tp_mitigator(IgnoreValue{false}, tp_discovery, tp_appid_ctxt, asd, protocol, p, direction, change_bits);
+    return tp_mitigator(MitigationCleanup{[&]()
+    {
+        clear_tp_reinspect(asd, p, direction);
+        if (asd.tpsession)
+            asd.tpsession->reset();
+        return false;
+    }},
+    tp_discovery, tp_appid_ctxt, asd, protocol, p, direction, change_bits);
 }
