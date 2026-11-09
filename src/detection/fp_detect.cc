@@ -488,10 +488,8 @@ struct SortOrderByContentLength
 {
     bool operator()(const OptTreeNode* otn1, const OptTreeNode* otn2) const
     {
-#ifdef REG_TEST
         if (otn1->longestPatternLen == otn2->longestPatternLen)
             return otn1->sigInfo.sid > otn2->sigInfo.sid;
-#endif
         return otn1->longestPatternLen > otn2->longestPatternLen;
     }
 };
@@ -1397,3 +1395,26 @@ void fp_eval_service_group(Packet* p, SnortProtocolId snort_protocol_id)
     c->active_rules = actv_rules;
     snort::set_ips_policy(ips_policy);
 }
+
+#ifdef UNIT_TEST
+
+#include "catch/snort_catch.h"
+
+TEST_CASE("content length order breaks ties by highest sid", "[fp_detect]")
+{
+    OptTreeNode generic;
+    OptTreeNode specific;
+    generic.longestPatternLen = specific.longestPatternLen = 16;
+    generic.sigInfo.sid = 207;
+    specific.sigInfo.sid = 226;
+
+    const OptTreeNode* fwd[] = { &generic, &specific };
+    const OptTreeNode* rev[] = { &specific, &generic };
+    std::sort(fwd, fwd + 2, SortOrderByContentLength());
+    std::sort(rev, rev + 2, SortOrderByContentLength());
+
+    CHECK(fwd[0]->sigInfo.sid == 226u);
+    CHECK(rev[0]->sigInfo.sid == 226u);
+}
+
+#endif
