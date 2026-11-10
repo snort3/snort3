@@ -2,6 +2,7 @@
 set (DETECTION_INCLUDES
     detection_buf.h
     detection_engine.h
+    detection_timeline.h
     extract.h
     ips_context.h
     ips_context_chain.h
@@ -22,6 +23,7 @@ add_library (detection OBJECT
     detection_module.h
     detection_options.cc
     detection_options.h
+    detection_timeline.cc
     detect_trace.cc
     detect_trace.h
     event_trace.cc

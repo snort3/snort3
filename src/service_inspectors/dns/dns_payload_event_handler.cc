@@ -25,6 +25,7 @@
 #include "dns_payload_event_handler.h"
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "pub_sub/dns_payload_event.h"
 
 #include "dns.h"
@@ -57,6 +58,10 @@ void DnsPayloadEventHandler::handle(DataEvent& event, Flow* flow)
         p->packet_flags |= PKT_ALLOW_MULTIPLE_DETECT;
         if (is_insert_set)
             p->packet_flags &= ~PKT_STREAM_INSERT;
+
+        // the flow's gadget is the inspector that published the payload, such as
+        // http_inspect for DNS over HTTP, so name dns as the caller
+        TimelineDetectVia via("direct", inspector.get_alias_name());
         DetectionEngine::detect(p);
     }
 

@@ -178,6 +178,7 @@ int SFDAQInstance::set_packet_verdict_reason(DAQ_Msg_h, uint8_t) { return 0; }
 DetectionEngine::DetectionEngine() { context = nullptr; }
 DetectionEngine::~DetectionEngine() = default;
 void DetectionEngine::onload() { }
+void DetectionEngine::trace_detection_policy_changes(const IpsPolicy*) { }
 void DetectionEngine::thread_init() { }
 void DetectionEngine::thread_term() { }
 void DetectionEngine::idle() { }
@@ -256,6 +257,7 @@ void ThreadConfig::set_instance_tid(int) { }
 void populate_instance_maps() { }
 void invalidate_instance_maps() { }
 void trace_vprintf(const char*, TraceLevel, const char*, const Packet*, const char*, va_list) { }
+void timeline_logf(const Packet*, const char*, ...) { }
 }
 
 bool FlowControl::move_to_allowlist(snort::Flow*) { return true; }

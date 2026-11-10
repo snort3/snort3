@@ -216,6 +216,7 @@ protected:
     snort::Packet* initialize_pdu(snort::Packet*, uint32_t pkt_flags, struct timeval);
     int flush_to_seq(uint32_t bytes, snort::Packet*, uint32_t pkt_flags);
     int do_zero_byte_flush(snort::Packet*, uint32_t pkt_flags);
+    void timeline_flushed(const snort::Packet* pdu, uint32_t stream_bytes) const;
     uint32_t get_q_footprint();
     uint32_t get_q_sequenced();
     bool is_q_sequenced();

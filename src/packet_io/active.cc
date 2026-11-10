@@ -26,6 +26,7 @@
 #include "active.h"
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "log/messages.h"
 #include "main/snort_config.h"
 #include "managers/action_manager.h"
@@ -766,7 +767,10 @@ void Active::daq_update_status(const Packet* p)
 void Active::drop_packet(const Packet* p, bool force)
 {
     if ( active_action < ACT_DROP )
+    {
         active_action = ACT_DROP;
+        timeline_logf(p, "drop_packet");
+    }
 
     update_status(p, force);
 }
@@ -803,6 +807,7 @@ bool Active::retry_packet(const Packet* p)
         // Fall back on dropping the packet and relying on the host to retransmit
         active_action = ACT_DROP;
         daq_stats.retries_dropped++;
+        timeline_logf(p, "retry requested (pool low, dropped)");
         return false;
     }
 
@@ -813,6 +818,7 @@ bool Active::retry_packet(const Packet* p)
     else
         active_action = ACT_RETRY;
 
+    timeline_logf(p, "retry requested%s", (active_action == ACT_DROP) ? " (retransmit dropped)" : "");
     return true;
 }
 
@@ -848,6 +854,7 @@ void Active::trust_session(Packet* p, bool force)
     if (ACT_ALLOW < active_action)
         return;
 
+    timeline_logf(p, "trust_session%s", force ? " (force)" : "");
     DetectionEngine::disable_all(p);
 
     if (force)
@@ -866,6 +873,7 @@ void Active::trust_session(Packet* p, bool force)
 
 void Active::block_session(Packet* p, bool force)
 {
+    timeline_logf(p, "block_session%s", force ? " (force)" : "");
     active_action = ACT_BLOCK;
     update_status(p, force);
 
@@ -886,6 +894,7 @@ void Active::reset_session(Packet* p, bool force)
 
 void Active::reset_session(Packet* p, ActiveAction* reject, bool force)
 {
+    timeline_logf(p, "reset_session%s", force ? " (force)" : "");
     active_action = ACT_RESET;
     update_status(p, force);
 

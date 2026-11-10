@@ -220,6 +220,7 @@ static const Command snort_cmds[] =
 static const TraceOption snort_trace_options[] =
 {
     { "inspector_manager", TRACE_INSPECTOR_MANAGER, "enable inspector manager trace logging" },
+    { "timeline", TRACE_TIMELINE, "enable inspection, IPS policy, and detection timeline logging" },
 #ifdef DEBUG_MSGS
     { "main", TRACE_MAIN, "enable main trace logging" },
     { "mime", TRACE_MIME, "enable mime trace logging" },

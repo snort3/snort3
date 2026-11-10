@@ -27,6 +27,7 @@
 #include "flow_control.h"
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "main/snort_config.h"
 #include "packet_io/active.h"
 #include "stream/stream_log.h"
@@ -690,6 +691,7 @@ unsigned FlowControl::process(Flow* flow, Packet* p, bool new_ha_flow)
         }
         else
         {
+            TimelinePolicyQuiet quiet;
             set_inspection_policy(flow->inspection_policy_id);
             set_ips_policy(p->context->conf, flow->ips_policy_id);
         }

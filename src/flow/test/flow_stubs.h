@@ -22,6 +22,7 @@
 
 #include <cstdlib>
 
+#include "detection/detection_timeline.h"
 #include "framework/data_bus.h"
 #include "log/messages.h"
 #include "main/policy.h"
@@ -199,6 +200,9 @@ void set_network_policy(unsigned) { }
 void set_inspection_policy(unsigned) { }
 void set_ips_policy(const snort::SnortConfig*, unsigned) { }
 void select_default_policy(const _daq_pkt_hdr&, const snort::SnortConfig*) { }
+
+TimelinePolicyQuiet::TimelinePolicyQuiet() : prev(false) { }
+TimelinePolicyQuiet::~TimelinePolicyQuiet() = default;
 
 PluginPtr PluginManager::get_plugin(const char*) { return nullptr; }
 

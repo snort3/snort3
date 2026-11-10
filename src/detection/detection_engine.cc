@@ -32,6 +32,7 @@
 #include "helpers/ring.h"
 #include "latency/packet_latency.h"
 #include "main/analyzer.h"
+#include "main/policy.h"
 #include "main/snort_config.h"
 #include "managers/inspector_manager.h"
 #include "managers/mpse_manager.h"
@@ -49,6 +50,7 @@
 #include "context_switcher.h"
 #include "detection_buf.h"
 #include "detection_module.h"
+#include "detection_timeline.h"
 #include "detect.h"
 #include "detect_trace.h"
 #include "fp_config.h"
@@ -64,6 +66,19 @@ static THREAD_LOCAL bool packet_abandoned = false;
 bool DetectionEngine::offload_enabled = false;
 
 static unsigned de_pub_id = 0;
+
+// IPS policies used by detection on the current wire packet, for packet tracer.
+// per thread like the packet tracer buffer, so it can't separate offloaded packets
+struct TracedDetection
+{
+    PolicyId policy_id;
+    uint64_t user_policy_id;
+    bool rebuilt;
+};
+
+static constexpr unsigned max_traced_detections = 8;
+static THREAD_LOCAL TracedDetection traced_detections[max_traced_detections];
+static THREAD_LOCAL unsigned num_traced_detections = 0;
 
 //--------------------------------------------------------------------------
 // basic de
@@ -145,6 +160,53 @@ void DetectionEngine::reset()
 {
     IpsContext* c = Analyzer::get_switcher()->get_context();
     c->alt_data.len = 0;  // FIXIT-L need context::reset()
+
+    // reset() also runs for each rebuilt packet's context; keep what earlier
+    // detection on the same wire packet recorded
+    if ( c->packet == c->wire_packet )
+        num_traced_detections = 0;
+}
+
+void DetectionEngine::note_detection_policy(const Packet* p)
+{
+    // a flow pruned while the tracer is paused is not the traced flow
+    if ( !PacketTracer::is_active() or PacketTracer::is_paused() or
+        (!p->is_rebuilt() and fp_skips_raw_tcp(p)) )
+        return;
+
+    const IpsPolicy* ips = get_ips_policy();
+    const bool rebuilt = p->is_rebuilt();
+
+    for ( unsigned i = 0; i < num_traced_detections; ++i )
+    {
+        if ( traced_detections[i].policy_id == ips->policy_id and traced_detections[i].rebuilt == rebuilt )
+            return;
+    }
+
+    if ( num_traced_detections < max_traced_detections )
+        traced_detections[num_traced_detections++] = { ips->policy_id, ips->user_policy_id, rebuilt };
+}
+
+void DetectionEngine::trace_detection_policy_changes(const IpsPolicy* final_policy)
+{
+    for ( unsigned i = 0; i < num_traced_detections; ++i )
+    {
+        const TracedDetection& td = traced_detections[i];
+
+        if ( td.policy_id == final_policy->policy_id )
+            continue;
+
+        const char* what = td.rebuilt ? "rebuilt PDU" : "raw packet";
+
+        // user policy ids are not unique, so name the policy by its index
+        // when the id is the same as the final policy's
+        if ( td.user_policy_id == final_policy->user_policy_id )
+            PacketTracer::log("Detection: %s inspected with IPS policy %" PRIu64 " (index %u)\n",
+                what, td.user_policy_id, td.policy_id);
+        else
+            PacketTracer::log("Detection: %s inspected with IPS policy %" PRIu64 "\n",
+                what, td.user_policy_id);
+    }
 }
 
 IpsContext* DetectionEngine::get_context()
@@ -268,6 +330,7 @@ void DetectionEngine::finish_inspect(Packet* p, bool inspected)
     }
 
     p->context->post_detection();
+    timeline_finish(p);
 
     if ( inspected and !p->context->next() )
         InspectorManager::clear(p);
@@ -392,6 +455,9 @@ void DetectionEngine::clear_replacement()
 
 void DetectionEngine::disable_all(Packet* p)
 {
+    if ( p->context->active_rules != IpsContext::NONE and timeline_enabled(p) )
+        timeline_logf(p, "disable_all detection");
+
     p->context->active_rules = IpsContext::NONE;
     debug_logf(detection_trace, TRACE_PKT_DETECTION, p,
         "Disabled all detect, packet %" PRIu64"\n", p->context->packet_number);
@@ -605,13 +671,22 @@ bool DetectionEngine::detect(Packet* p, bool offload_ok)
     assert(p);
 
     if ( !p->ptrs.ip_api.is_valid() )
+    {
+        timeline_logf(p, "detect skipped (no ip)");
         return false;
+    }
 
     if ( p->packet_flags & PKT_PASS_RULE )
+    {
+        timeline_logf(p, "detect skipped (pass rule)");
         return false;
+    }
 
     if ( PacketLatency::fastpath() )
+    {
+        timeline_logf(p, "detect skipped (latency fastpath)");
         return false;
+    }
 
     // FIXIT-M restrict detect to current ip layer
     // Currently, if a rule is found on any IP layer, we perform the detect routine
@@ -625,6 +700,9 @@ bool DetectionEngine::detect(Packet* p, bool offload_ok)
     case PktType::ICMP:
     case PktType::FILE:
     case PktType::USER:
+        timeline_detect(p);
+        note_detection_policy(p);
+
         if ( offload_ok and p->flow )
             return offload(p);
 
@@ -667,6 +745,8 @@ bool DetectionEngine::inspect(Packet* p)
             {
                 if ( PacketTracer::is_daq_activated() )
                     PacketTracer::restart_timer();
+
+                TimelineDetectVia via("framework");
 
                 if ( detect(p, offload_enabled) )
                     return false; // don't finish out offloaded packets
@@ -763,16 +843,23 @@ int DetectionEngine::log_builtin_event(unsigned gid, unsigned sid, int rate_acti
 
     // below threshold: already published above, must not be logged or re-filtered
     if ( rate_action < 0 )
+    {
+        timeline_logf(p, "builtin %u:%u not logged (below rate filter)", gid, sid);
         return 0;
+    }
 
     const uint32_t packet_flags = p->packet_flags & (PKT_PASS_RULE | PKT_STATELESS);
 
-    fpLogEvent(otn, p, rate_action);
+    // builtin events logged here skip the event queue, so log_events() does not
+    // add them to the timeline
+    int logged = fpLogEvent(otn, p, rate_action);
 
     p->packet_flags &= ~(PKT_PASS_RULE | PKT_STATELESS);
     p->packet_flags |= packet_flags;
 
     sfthreshold_reset();
+
+    timeline_logf(p, "logged %u:%u (builtin)%s", gid, sid, logged ? " (suppressed)" : "");
 
     return 0;
 }
@@ -783,9 +870,20 @@ static int log_events(void* event, void* user)
         return 0;
 
     EventNode* en = (EventNode*)event;
+    Packet* p = (Packet*)user;
 
-    fpLogEvent(en->otn, (Packet*)user);
+    // the rule's state is looked up in the IPS policy in effect now, which
+    // can differ from the one detection used.  a rate filter's new action
+    // skips that check
+    bool not_enabled = false;
+    int logged = fpLogEvent(en->otn, p, -1, &not_enabled);
     sfthreshold_reset();
+
+    if ( timeline_enabled(p) )
+    {
+        const char* result = not_enabled ? " (not enabled in ips policy)" : (logged ? " (suppressed)" : "");
+        timeline_logf(p, "logged %u:%u%s", en->otn->sigInfo.gid, en->otn->sigInfo.sid, result);
+    }
 
     return 0;
 }

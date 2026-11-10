@@ -30,6 +30,7 @@
 #include "detection/context_switcher.h"
 #include "detection/detect.h"
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "detection/fp_detect.h"
 #include "detection/ips_context.h"
 #include "detection/ips_context_data.h"
@@ -143,7 +144,7 @@ public:
 // mocks for the calls whose ordering is under test
 //--------------------------------------------------------------------------
 
-int fpLogEvent(const OptTreeNode* otn, Packet* p, int rate_action)
+int fpLogEvent(const OptTreeNode* otn, Packet* p, int rate_action, bool*)
 {
     // a mock failure cannot leave a destructor run by stack unwinding, so count instead
     if ( std::uncaught_exceptions() )
@@ -211,6 +212,9 @@ void fp_full(Packet*) { }
 void fp_partial(Packet*) { }
 void fp_complete(Packet*, bool) { }
 void populate_trace_data() { }
+bool fp_skips_raw_tcp(const Packet*) { return false; }
+void timeline_detect(const Packet*) { }
+void timeline_finish(const Packet*) { }
 void sfthreshold_reset() { }
 
 bool MpseManager::is_poll_capable(const MpseApi*) { return false; }
@@ -266,6 +270,13 @@ unsigned DataBus::get_id(const PubKey&) { return 0; }
 void DataBus::publish(unsigned, unsigned, DataEvent&, Flow*) { }
 void PacketTracer::restart_timer() { }
 bool PacketTracer::is_daq_activated() { return false; }
+bool PacketTracer::is_active() { return false; }
+bool PacketTracer::is_paused() { return false; }
+void PacketTracer::log(const char*, ...) { }
+bool timeline_enabled(const Packet*) { return false; }
+void timeline_logf(const Packet*, const char*, ...) { }
+TimelineDetectVia::TimelineDetectVia(const char*, const char*) : prev(nullptr), prev_by(nullptr) { }
+TimelineDetectVia::~TimelineDetectVia() = default;
 void TraceApi::filter(const Packet&) { }
 uint8_t TraceApi::get_constraints_generation() { return 0; }
 void trace_vprintf(const char*, TraceLevel, const char*, const Packet*, const char*, va_list) { }

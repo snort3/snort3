@@ -26,6 +26,7 @@
 #include <cstring>
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "flow/flow.h"
 #include "flow/session.h"
 #include "framework/inspector.h"
@@ -1059,6 +1060,9 @@ void SocksInspector::process_udp_associate_data(Packet* p, SocksFlowData* flow_d
         DetectionEngine de;
         de.set_encode_packet(const_cast<Packet*>(p));
 
+        // process_rebuilt_packet() flags it as a defrag packet, so name it for
+        // the timeline
+        TimelinePacketKind kind(pseudo_pkt, "pseudo", "socks_udp");
         Analyzer::get_local_analyzer()->process_rebuilt_packet(
             pseudo_pkt, &pkth, pkt_data.get(), total_len);
 

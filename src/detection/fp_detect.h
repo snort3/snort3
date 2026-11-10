@@ -49,7 +49,10 @@ extern THREAD_LOCAL snort::ProfileStats mpsePerfStats;
 extern THREAD_LOCAL snort::ProfileStats rulePerfStats;
 
 struct RuleTreeNode;
-int fpLogEvent(const OptTreeNode*, snort::Packet*, int rate_action = -1);
+// not_enabled, if given, is set when the rule is not enabled in the IPS policy
+// in effect, so the event was not logged
+int fpLogEvent(const OptTreeNode*, snort::Packet*, int rate_action = -1,
+    bool* not_enabled = nullptr);
 bool fp_eval_rtn(RuleTreeNode*, snort::Packet*, int check_ports);
 int fp_eval_option(void*, Cursor&, snort::Packet*);
 void populate_trace_data();
@@ -99,6 +102,10 @@ void fp_full(snort::Packet*);
 void fp_partial(snort::Packet*);
 void fp_complete(snort::Packet*, bool search = false);
 void fp_eval_service_group(snort::Packet*, SnortProtocolId);
+
+// true if detection on this raw TCP packet evaluates no rules because its
+// payload is inspected through stream reassembly instead
+bool fp_skips_raw_tcp(const snort::Packet*);
 
 #endif
 

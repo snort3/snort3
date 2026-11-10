@@ -27,6 +27,7 @@
 #include "../socks.h"
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "packet_io/packet_tracer.h"
 #include "packet_io/active.h"
 #include "framework/data_bus.h"
@@ -180,6 +181,10 @@ namespace snort
 // Mock Analyzer
 Analyzer* Analyzer::get_local_analyzer() { return nullptr; }
 bool Analyzer::process_rebuilt_packet(Packet*, const DAQ_PktHdr_t*, const uint8_t*, uint32_t) { return true; }
+
+TimelinePacketKind::TimelinePacketKind(const Packet*, const char*, const char*) :
+    prev_packet(nullptr), prev_kind(nullptr), prev_source(nullptr) { }
+TimelinePacketKind::~TimelinePacketKind() = default;
 
 void show_stats(const PegCount*, const PegInfo*, unsigned, const char*) {}
 void show_stats(const PegCount*, const PegInfo*, const std::vector<unsigned>&, const char*, FILE*) {}

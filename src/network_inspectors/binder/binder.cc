@@ -25,6 +25,7 @@
 
 #include "appid/appid_session_api.h"
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "flow/flow.h"
 #include "framework/pig_pen.h"
 #include "log/messages.h"
@@ -561,11 +562,16 @@ class FlowServiceChangeHandler : public DataHandler
 public:
     FlowServiceChangeHandler() : DataHandler(BIND_NAME) { }
 
-    void handle(DataEvent&, Flow* flow) override
+    void handle(DataEvent& e, Flow* flow) override
     {
         Binder* binder = static_cast<Binder*>(InspectorManager::get_binder());
         if (binder && flow)
+        {
+            if ( const Packet* p = e.get_packet() )
+                timeline_logf(p, "binder service change to %s", flow->service ? flow->service : "none");
+
             binder->handle_flow_service_change(*flow);
+        }
     }
 };
 

@@ -27,6 +27,7 @@
 #include <cassert>
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "detection/fp_detect.h"
 #include "detection/ips_context_data.h"
 #include "events/event_queue.h"
@@ -149,6 +150,8 @@ void IpsContext::disable_detection()
 {
     if ( active_rules == IpsContext::NONE )
         return;
+
+    timeline_logf(packet, "disable_detection (empty ips policy)");
 
     IpsPolicy* empty_policy = get_empty_ips_policy(conf);
     set_ips_policy(empty_policy);

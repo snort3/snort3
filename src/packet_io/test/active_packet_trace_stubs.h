@@ -150,6 +150,7 @@ Packet::Packet(bool)
 }
 Packet::~Packet()  = default;
 IpsPolicy* get_ips_policy() { return nullptr; }
+void timeline_logf(const Packet*, const char*, ...) { }
 void DataBus::publish(unsigned, unsigned, Packet*, Flow*) { }
 void DataBus::publish(unsigned, unsigned, DataEvent&, Flow*) { }
 void DataBus::publish_to_all_network_policies(unsigned int, unsigned int) { }

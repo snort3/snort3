@@ -26,6 +26,7 @@
 #include "daq_common.h"
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "file_api/file_policy.h"
 #include "framework/ips_action.h"
 #include "framework/policy_selector.h"
@@ -101,7 +102,10 @@ public:
     AltPktHandler() : DataHandler("detection") { }
 
     void handle(DataEvent& e, Flow*) override
-    { DetectionEngine::detect(const_cast<Packet*>(e.get_packet())); }
+    {
+        TimelineDetectVia via("alt_packet");
+        DetectionEngine::detect(const_cast<Packet*>(e.get_packet()));
+    }
 };
 
 InspectionPolicy::InspectionPolicy(PolicyId id)
@@ -351,7 +355,13 @@ void set_inspection_policy(InspectionPolicy* p)
 { s_inspection_policy = p; }
 
 void set_ips_policy(IpsPolicy* p)
-{ s_detection_policy = p; }
+{
+    const IpsPolicy* prev = s_detection_policy;
+    s_detection_policy = p;
+
+    if ( p != prev )
+        timeline_ips_policy_changed(prev, p);
+}
 
 InspectionPolicy* get_user_inspection_policy(uint64_t policy_id)
 {

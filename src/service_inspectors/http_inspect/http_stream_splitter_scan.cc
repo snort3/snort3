@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "main/thread_config.h"
 #include "packet_io/active.h"
 #include "protocols/packet.h"
@@ -626,6 +627,7 @@ StreamSplitter::Status HttpStreamSplitter::scan(Flow* flow, const uint8_t* data,
             inner->data = pdu.data;
             inner->dsize = pdu.length;
 
+            TimelinePacketKind kind(inner, "other", "http_scan");
             DetectionEngine de;
             DetectionEngine::enable_content(inner);
             my_inspector->eval(inner, source_id, pdu.data, pdu.length);

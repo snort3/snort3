@@ -31,7 +31,9 @@
 
 #include "binder/bind_module.h"
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
 #include "detection/fp_utils.h"
+#include "detection/ips_context.h"
 #include "flow/expect_flow.h"
 #include "flow/flow.h"
 #include "flow/session.h"
@@ -1546,6 +1548,13 @@ void InspectorManager::print_config(SnortConfig* sc)
 // packet handling
 //-------------------------------------------------------------------------
 
+// only logs, so eval() stays called from execute() and backtraces are unchanged
+static inline void timeline_control(const Packet* p, const PHInstance* prep)
+{
+    if ( prep->get_type() == IT_CONTROL and timeline_enabled(p) )
+        timeline_logf(p, "control %s normal", prep->get_key());
+}
+
 template<bool T>
 static inline void execute(
     Packet* p, const PHVector& phv, bool probe = false)
@@ -1577,10 +1586,16 @@ static inline void execute(
         if ( p->type() == PktType::NONE )
         {
             if ( p->proto_bits & prep->get_api()->proto_bits )
+            {
+                timeline_control(p, prep);
                 prep->get_handler()->eval(p);
+            }
         }
         else if ( BIT((unsigned)p->type()) & prep->get_api()->proto_bits )
+        {
+            timeline_control(p, prep);
             prep->get_handler()->eval(p);
+        }
 
         if ( T )
             trace_ulogf(snort_trace, TRACE_INSPECTOR_MANAGER, p,
@@ -1675,6 +1690,9 @@ void inline InspectorManager::full_inspection(Packet* p)
 
     else if ( flow->gadget and !is_pending_tterm_called(flow->gadget) and flow->gadget->likes(p) )
     {
+        if ( timeline_enabled(p) )
+            timeline_logf(p, "inspect %s", flow->gadget->get_alias_name());
+
         if ( !T )
             flow->gadget->eval(p);
         else
@@ -1710,6 +1728,9 @@ inline void InspectorManager::internal_execute(Packet* p)
         timer.start();
     }
 
+    if ( p == p->context->wire_packet )
+        timeline_arm(p);
+
     const SnortConfig* sc = p->context->conf;
     if ( !p->has_paf_payload() )
     {
@@ -1726,6 +1747,9 @@ inline void InspectorManager::internal_execute(Packet* p)
             }
         }
     }
+
+    if ( p == p->context->wire_packet )
+        timeline_start(p);
 
     // must check between each ::execute()
     if ( p->disable_inspect )

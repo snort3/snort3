@@ -21,6 +21,7 @@
 #include "config.h"
 #endif
 
+#include "detection/detection_timeline.h"
 #include "flow/flow.h"
 #include "flow/flow_key.h"
 #include "main/snort_config.h"
@@ -29,8 +30,10 @@
 
 using namespace snort;
 
+// switches to another flow's policy and back are not the packet's
 PolicySwitcher::PolicySwitcher(Flow* flow)
 {
+    TimelinePolicyQuiet quiet;
     con = get_network_policy();
     nap = get_inspection_policy();
     ips = get_ips_policy();
@@ -57,6 +60,7 @@ PolicySwitcher::PolicySwitcher(Flow* flow)
 
 PolicySwitcher::~PolicySwitcher()
 {
+    TimelinePolicyQuiet quiet;
     set_network_policy(con);
     set_inspection_policy(nap);
     set_ips_policy(ips);

@@ -26,8 +26,11 @@
 #include "tcp_reassembler.h"
 
 #include <cassert>
+#include <cstdio>
 
 #include "detection/detection_engine.h"
+#include "detection/detection_timeline.h"
+#include "framework/inspector.h"
 #include "log/log.h"
 #include "main/analyzer.h"
 #include "packet_io/active.h"
@@ -267,6 +270,31 @@ Packet* TcpReassemblerBase::initialize_pdu(Packet* p, uint32_t pkt_flags, struct
     return pdu;
 }
 
+// stream_bytes is what was taken from the seglist; the PDU's dsize can differ
+// when the splitter rebuilds the data, e.g. http2 frames are passed out of band
+void TcpReassemblerBase::timeline_flushed(const Packet* pdu, uint32_t stream_bytes) const
+{
+    static const char* const policies[] = { "ignore", "on_ack", "on_data" };
+    const FlushPolicy policy = tracker.get_flush_policy();
+
+    const char* name = "atom";
+
+    if ( splitter->is_paf() )
+    {
+        const Flow* flow = seglist.session->flow;
+        name = ( flow and flow->gadget ) ? flow->gadget->get_alias_name() : "paf";
+    }
+
+    char pdu_size[24] = "";
+
+    if ( pdu->dsize != stream_bytes )
+        snprintf(pdu_size, sizeof(pdu_size), " (pdu %uB)", pdu->dsize);
+
+    timeline_logf(pdu, "flushed %uB%s %s splitter=%s flush_policy=%s", stream_bytes, pdu_size,
+        pdu->is_from_client() ? "c2s" : "s2c", name,
+        ( policy <= STREAM_FLPOLICY_ON_DATA ) ? policies[policy] : "?");
+}
+
 // flush a seglist up to the given point, generate a pseudopacket, and fire it thru the system.
 int TcpReassemblerBase::flush_to_seq(uint32_t bytes, Packet* p, uint32_t pkt_flags)
 {
@@ -295,6 +323,9 @@ int TcpReassemblerBase::flush_to_seq(uint32_t bytes, Packet* p, uint32_t pkt_fla
         tcpStats.rebuilt_bytes += flushed_bytes;
 
         DetectionEngine de;
+
+        if ( timeline_enabled(pdu) )
+            timeline_flushed(pdu, flushed_bytes);
 
         if ( !de.inspect(pdu) )
             last_pdu = pdu;
@@ -340,6 +371,10 @@ int TcpReassemblerBase::do_zero_byte_flush(Packet* p, uint32_t pkt_flags)
         show_rebuilt_packet(pdu);
 
         DetectionEngine de;
+
+        if ( timeline_enabled(pdu) )
+            timeline_flushed(pdu, bytes_copied);
+
         de.inspect(pdu);
      }
 

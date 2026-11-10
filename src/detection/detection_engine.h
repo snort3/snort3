@@ -29,6 +29,7 @@
 #include "detection/ips_context.h"
 #include "main/snort_types.h"
 
+struct IpsPolicy;
 struct OptTreeNode;
 struct Replacement;
 
@@ -119,7 +120,13 @@ public:
 
     static unsigned get_pub_id();
 
+    // packet tracer: log the detection passes on the current wire packet that
+    // used a different IPS policy than the one in effect at the end of the packet
+    static void trace_detection_policy_changes(const IpsPolicy* final_policy);
+
 private:
+    static void note_detection_policy(const Packet*);
+
     static struct SF_EVENTQ* get_event_queue();
     static bool do_offload(snort::Packet*);
     static void offload_thread(IpsContext*);

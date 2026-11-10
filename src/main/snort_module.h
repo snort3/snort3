@@ -40,6 +40,7 @@ extern THREAD_LOCAL const snort::Trace* snort_trace;
 enum
 {
     TRACE_INSPECTOR_MANAGER = 0,
+    TRACE_TIMELINE,
     TRACE_MAIN,
     TRACE_MIME,
     TRACE_CONF,

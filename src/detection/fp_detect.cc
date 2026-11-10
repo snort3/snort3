@@ -76,6 +76,7 @@
 #include "detection_engine.h"
 #include "detection_module.h"
 #include "detection_options.h"
+#include "detection_timeline.h"
 #include "event_trace.h"
 #include "fp_config.h"
 #include "fp_create.h"
@@ -170,8 +171,11 @@ static inline void fpLogOther(
 **    function was pulled out of fpEvalSomething, so now we can log an
 **    event no matter where we are.
 */
-int fpLogEvent(const OptTreeNode* otn, Packet* p, int rate_action)
+int fpLogEvent(const OptTreeNode* otn, Packet* p, int rate_action, bool* not_enabled)
 {
+    if ( not_enabled )
+        *not_enabled = false;
+
     // for stream module
     if ( otn->stateless() )
         p->packet_flags |= PKT_STATELESS;
@@ -196,7 +200,11 @@ int fpLogEvent(const OptTreeNode* otn, Packet* p, int rate_action)
         const RuleTreeNode* rtn = getRtnFromOtn(otn);
 
         if ( !rtn || !rtn->enabled() )
+        {
+            if ( not_enabled )
+                *not_enabled = true;
             return 0;  // not enabled in the policy
+        }
 
         action = (int)rtn->action;
         action_selector = rtn->action_selector;
@@ -1198,6 +1206,9 @@ static inline bool skip_raw_tcp(const Packet* p)
     return false;
 }
 
+bool fp_skips_raw_tcp(const Packet* p)
+{ return skip_raw_tcp(p); }
+
 // the IP protocol is processed.  If it is TCP, UDP, or ICMP, we
 // process the both that particular ruleset and the IP ruleset
 // with in the fpEvalHeader for that protocol.  If the protocol
@@ -1366,6 +1377,8 @@ void fp_eval_service_group(Packet* p, SnortProtocolId snort_protocol_id)
     if (!svc)
         return;
 
+    TimelinePacketKind kind(p, "file");
+
     IpsContext* c = p->context;
     init_match_info(c);
     c->searches.mf = rule_tree_queue;
@@ -1376,6 +1389,9 @@ void fp_eval_service_group(Packet* p, SnortProtocolId snort_protocol_id)
     c->active_rules = IpsContext::CONTENT;
     IpsPolicy* ips_policy = snort::get_ips_policy();
     snort::set_ips_policy(get_ips_policy(SnortConfig::get_conf()));
+
+    // after the switch, so the line shows the policy that evaluates the rules
+    timeline_logf(p, "detect via file_id service group (default ips policy)");
 
     print_pkt_info(p, "file_id fast-patterns"); //FIXIT
     fpEvalHeaderSW(svc, p, 0, FPTask::FP, true, true);

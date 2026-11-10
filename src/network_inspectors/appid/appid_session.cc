@@ -27,6 +27,7 @@
 
 #include <cstring>
 
+#include "detection/detection_timeline.h"
 #include "flow/flow_stash.h"
 #include "flow/stream_flow.h"
 #include "main/snort_config.h"
@@ -1470,10 +1471,16 @@ void AppIdSession::publish_appid_event(AppidChangeBits& change_bits, const Packe
         tsession->set_tls_host_published(true);
     }
 
-    AppidEvent app_event(change_bits, is_httpx, httpx_stream_index, api, p);
-    DataBus::publish(AppIdInspector::get_pub_id(), AppIdEventIds::ANY_CHANGE, app_event, p.flow);
     std::string str;
     change_bits_to_string(change_bits, str);
+
+    if ( is_httpx )
+        timeline_logf(&p, "appid change %s stream %u", str.c_str(), httpx_stream_index);
+    else
+        timeline_logf(&p, "appid change %s", str.c_str());
+
+    AppidEvent app_event(change_bits, is_httpx, httpx_stream_index, api, p);
+    DataBus::publish(AppIdInspector::get_pub_id(), AppIdEventIds::ANY_CHANGE, app_event, p.flow);
     if (is_httpx)
         APPID_LOG(&p, TRACE_DEBUG_LEVEL, "Published event for changes: %s for HTTPX stream index %u\n",
             str.c_str(), httpx_stream_index);

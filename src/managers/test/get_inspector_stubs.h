@@ -61,6 +61,8 @@ snort::Module* PluginManager::get_module(const char*) { return nullptr; }
 namespace snort
 {
 [[noreturn]] void FatalError(const char*,...) { exit(-1); }
+bool timeline_enabled(const Packet*) { return false; }
+void timeline_logf(const Packet*, const char*, ...) { }
 void LogMessage(const char*, ...) { }
 void LogLabel(const char*, FILE*) { }
 void ParseError(const char*, ...) { }
@@ -284,5 +286,8 @@ void Module::reset_stats() { }
 unsigned PluginManager::for_each(PlugType, PluginManager::BaseFunc, void*) { return 0; }
 unsigned PluginManager::for_each(PlugType, PluginManager::PlugFunc, void*) { return 0; }
 const snort::BaseApi* PluginManager::get_api(char const*) { return nullptr; }
+
+void timeline_arm(const snort::Packet*) { }
+void timeline_start(const snort::Packet*) { }
 
 #endif
