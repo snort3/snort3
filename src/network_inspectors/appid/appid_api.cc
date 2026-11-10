@@ -295,6 +295,14 @@ void AppIdApi::update_shadow_traffic_status(bool status, const SnortConfig*)
 void AppIdApi::set_ssl_certificate_key(const Flow& target_flow, const std::string& cert_key)
 {
     AppIdSession* asd = get_appid_session(target_flow);
-    if (asd != nullptr and asd->get_odp_ctxt().get_appid_shadow_traffic_status() and !cert_key.empty())
+    if (!asd or cert_key.empty())
+        return;
+
+    // Skip sessions using old odp context after odp reload
+    if (!pkt_thread_odp_ctxt or
+        pkt_thread_odp_ctxt->get_version() != asd->get_odp_ctxt_version())
+        return;
+
+    if (asd->get_odp_ctxt().get_appid_shadow_traffic_status())
         asd->set_cert_key(cert_key.c_str());
 }

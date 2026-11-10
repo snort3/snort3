@@ -258,6 +258,7 @@ TEST_GROUP(appid_api)
         mock_cleanup_appid_pegs();
         delete &mock_session->get_api();
         delete mock_session;
+        mock_flow_data = nullptr;
     }
 };
 
@@ -266,6 +267,7 @@ TEST_GROUP(appid_api_no_session)
     void setup() override
     {
         mock_init_appid_pegs();
+        pkt_thread_odp_ctxt = &dummy_appid_inspector.get_ctxt().get_odp_ctxt();
         flow_no_session = new Flow;
     }
 
@@ -308,19 +310,46 @@ TEST(appid_api, get_application_id)
 
 TEST(appid_api, set_ssl_certificate_key)
 {
-    AppIdConfig config;
-    OdpContext odpctxt(config, nullptr);
-    SfIp ip{};
-    AppIdSession asd(IpProtocol::TCP, &ip, 1492, dummy_appid_inspector, odpctxt, 0
-#ifndef DISABLE_TENANT_ID
-    ,0
-#endif
-    );
-    string cert_key = "valid_certificate_key";
-    appid_api.set_ssl_certificate_key(*flow, cert_key);
-    asd.set_cert_key(cert_key.c_str());
-    CHECK_EQUAL(asd.get_cert_key(), cert_key);
-    delete &asd.get_api();
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(true);
+    appid_api.set_ssl_certificate_key(*flow, "valid_certificate_key");
+    STRCMP_EQUAL("valid_certificate_key", mock_session->get_cert_key());
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(false);
+}
+
+TEST(appid_api, set_ssl_certificate_key_shadow_traffic_disabled)
+{
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(false);
+    appid_api.set_ssl_certificate_key(*flow, "valid_certificate_key");
+    POINTERS_EQUAL(nullptr, mock_session->get_cert_key());
+}
+
+TEST(appid_api, set_ssl_certificate_key_empty_key)
+{
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(true);
+    appid_api.set_ssl_certificate_key(*flow, "");
+    POINTERS_EQUAL(nullptr, mock_session->get_cert_key());
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(false);
+}
+
+TEST(appid_api, set_ssl_certificate_key_odp_version_mismatch)
+{
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(true);
+    mock_session->odp_ctxt_version = pkt_thread_odp_ctxt->get_version() + 1;
+    appid_api.set_ssl_certificate_key(*flow, "valid_certificate_key");
+    POINTERS_EQUAL(nullptr, mock_session->get_cert_key());
+    mock_session->odp_ctxt_version = pkt_thread_odp_ctxt->get_version();
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(false);
+}
+
+TEST(appid_api, set_ssl_certificate_key_no_pkt_thread_odp_ctxt)
+{
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(true);
+    OdpContext* saved_odp_ctxt = pkt_thread_odp_ctxt;
+    pkt_thread_odp_ctxt = nullptr;
+    appid_api.set_ssl_certificate_key(*flow, "valid_certificate_key");
+    pkt_thread_odp_ctxt = saved_odp_ctxt;
+    POINTERS_EQUAL(nullptr, mock_session->get_cert_key());
+    mock_session->get_odp_ctxt().set_appid_shadow_traffic_status(false);
 }
 
 TEST(appid_api, ssl_app_group_id_lookup)
@@ -425,6 +454,12 @@ TEST(appid_api, set_tls_null_byte_string_no_leak)
     POINTERS_EQUAL(mock_session->tsession->get_tls_org_unit(), nullptr);
 }
 
+TEST(appid_api_no_session, set_ssl_certificate_key)
+{
+    appid_api.set_ssl_certificate_key(*flow_no_session, "valid_certificate_key");
+    CHECK_TRUE(true);
+}
+
 TEST(appid_api_no_session, ssl_app_group_id_lookup)
 {
     AppId service, client, payload = APP_ID_NONE;
@@ -463,6 +498,23 @@ TEST(appid_api_no_session, ssl_app_group_id_lookup)
     CHECK_TRUE(val);
     CHECK_EQUAL(client, APPID_UT_ID + 2);
     CHECK_EQUAL(payload, APPID_UT_ID + 2);
+}
+
+TEST(appid_api_no_session, ssl_app_group_id_lookup_no_pkt_thread_odp_ctxt)
+{
+    AppId service = APPID_UT_ID, client = APPID_UT_ID, payload = APPID_UT_ID;
+
+    OdpContext* saved_odp_ctxt = pkt_thread_odp_ctxt;
+    pkt_thread_odp_ctxt = nullptr;
+    bool val = appid_api.ssl_app_group_id_lookup(flow_no_session, (const char*)APPID_UT_TLS_HOST,
+        (const char*)APPID_UT_TLS_HOST, (const char*)APPID_UT_TLS_HOST, (const char*)APPID_UT_TLS_HOST,
+        false, service, client, payload);
+    pkt_thread_odp_ctxt = saved_odp_ctxt;
+
+    CHECK_FALSE(val);
+    CHECK_EQUAL(APP_ID_NONE, service);
+    CHECK_EQUAL(APP_ID_NONE, client);
+    CHECK_EQUAL(APP_ID_NONE, payload);
 }
 
 TEST(appid_api, is_inspection_needed)
