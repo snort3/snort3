@@ -21,9 +21,18 @@
 find_package(PkgConfig QUIET)
 pkg_check_modules(PC_LIBUNWIND libunwind)
 
+if(APPLE)
+    set(LIBUNWIND_SDK_ROOT "${CMAKE_OSX_SYSROOT}")
+    if(NOT IS_DIRECTORY "${LIBUNWIND_SDK_ROOT}")
+        execute_process(COMMAND xcrun --show-sdk-path
+            OUTPUT_VARIABLE LIBUNWIND_SDK_ROOT
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+    endif()
+endif()
+
 find_path(LIBUNWIND_INCLUDE_DIRS
     NAMES libunwind.h
-    HINTS ${PC_LIBUNWIND_INCLUDE_DIRS}
+    HINTS ${PC_LIBUNWIND_INCLUDE_DIRS} ${LIBUNWIND_SDK_ROOT}/usr/include
 )
 
 if (APPLE AND LIBUNWIND_INCLUDE_DIRS)

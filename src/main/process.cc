@@ -222,7 +222,7 @@ static void child_ready_handler(int /*signal*/)
     child_ready_signal = 1;
 }
 
-static void oops_handler(int signal)
+static void oops_handler(int signal, [[maybe_unused]] const void* signal_context = nullptr)
 {
     // First things first, restore the original signal handler.
     restore_signal(signal, true);
@@ -257,7 +257,7 @@ static void oops_handler(int signal)
 
 #ifdef HAVE_LIBUNWIND
     // Try to pretty-print a stack trace using libunwind to traverse the stack.
-    print_backtrace(ssp);
+    print_backtrace(ssp, signal_context);
 #endif
 
     // FIXIT-L what should we capture if this is the main thread?
@@ -271,9 +271,10 @@ static void oops_handler(int signal)
     raise(signal);
 }
 
-#if defined(HAVE_SIGACTION) and defined(CRASH_MITIGATOR)
+#ifdef HAVE_SIGACTION
 static void default_crash_handler(int sig, siginfo_t*, void* ctx)
 {
+#ifdef CRASH_MITIGATOR
     if ( mitigator_is_enabled() )
     {
         mitigator_save_pre_signal_mask(static_cast<ucontext_t*>(ctx)->uc_sigmask);
@@ -281,7 +282,8 @@ static void default_crash_handler(int sig, siginfo_t*, void* ctx)
         mitigation_handle_signal(sig);
     }
     else
-        oops_handler(sig);
+#endif
+        oops_handler(sig, ctx);
 }
 #else
 static void default_crash_handler(int sig)
@@ -427,7 +429,7 @@ void install_oops_handler()
 
     int flag = SA_RESTART | (process_alt_signal_stack ? SA_ONSTACK : 0);
 
-#if defined(HAVE_SIGACTION) and defined(CRASH_MITIGATOR)
+#ifdef HAVE_SIGACTION
     struct sigaction action;
     sigfillset(&action.sa_mask);
     action.sa_flags = flag | SA_SIGINFO;

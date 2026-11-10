@@ -13,7 +13,6 @@ endif ()
 set (HELPERS_INCLUDES
     ${HYPER_HEADERS}
     base64_encoder.h
-    backtrace.h
     ber.h
     bitop.h
     boyer_moore.h
@@ -36,12 +35,14 @@ add_library (helpers OBJECT
     ${HELPERS_INCLUDES}
     ${HYPER_SOURCES}
     backtrace.cc
+    backtrace.h
     base64_encoder.cc
     ber.cc
     boyer_moore.cc
     boyer_moore_search.cc
     buffer_data.cc
     challenge_response_auth.cc
+    cpu_registers_platform.h
     directory.cc
     directory.h
     discovery_filter.cc

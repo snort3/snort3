@@ -6,6 +6,19 @@ add_cpputest( boyer_moore_test
         ../boyer_moore.cc
 )
 
+if ( HAVE_LIBUNWIND )
+    set(BACKTRACE_TEST_LIBRARIES ${LIBUNWIND_LIBRARIES})
+endif()
+
+add_cpputest( backtrace_test
+    SOURCES
+        ../backtrace.cc
+        ../sigsafe.cc
+    LIBS
+        ${BACKTRACE_TEST_LIBRARIES}
+        ${CMAKE_DL_LIBS}
+)
+
 add_cpputest( boyer_moore_search_test
     SOURCES
         ../boyer_moore_search.cc
