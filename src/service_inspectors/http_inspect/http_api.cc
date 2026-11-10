@@ -23,6 +23,7 @@
 
 #include "http_api.h"
 
+#include "http_common.h"
 #include "http_context_data.h"
 #include "http_cursor_data.h"
 #include "http_inspect.h"

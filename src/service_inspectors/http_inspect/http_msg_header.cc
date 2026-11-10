@@ -343,6 +343,7 @@ void HttpMsgHeader::gen_events()
         slot.text.clear();
         slot.field.reset();
 
+        HttpModule::increment_peg_counts(PEG_INVALID_CL_OR_TE);
         create_event(EVENT_HEADER_INVALID_CL_OR_TE);
     };
 

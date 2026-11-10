@@ -21,7 +21,7 @@
 #include "config.h"
 #endif
 
-#include "service_inspectors/http_inspect/http_api.h"
+#include "service_inspectors/http_inspect/http_common.h"
 
 #include "http2_api.h"
 #include "http2_inspect.h"

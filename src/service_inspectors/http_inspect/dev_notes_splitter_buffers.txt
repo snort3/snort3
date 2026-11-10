@@ -2,7 +2,7 @@ The unified2 logger (loggers/unified2.cc) decorates each logged event by
 reading HTTP buffers by name through p->flow->gadget: http_method_str,
 http_request_size, http_response_size, http_version_str, http_user_agent_str,
 http_referer_str, and the per-SID detail_<gid>_<sid>. Those names are
-registered in HTTP_CLASSIC_BUFFER_NAMES (http_api.h) and resolved by
+registered in HTTP_CLASSIC_BUFFER_NAMES (http_common.h) and resolved by
 Inspector::get_buf(const char* key, Packet*, InspectionBuffer&). All of them go
 into one event record, so they must not describe different requests, and a
 request-limit alert has to be able to answer them even when it was raised
