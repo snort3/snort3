@@ -69,13 +69,14 @@ Http2PushPromiseFrame::Http2PushPromiseFrame(const uint8_t* header_buffer,
 
 bool Http2PushPromiseFrame::valid_sequence(Http2Enums::StreamState)
 {
+    // The diagnostic was already reported while selecting the processing stream.
     if (data.length() < PROMISED_ID_LENGTH)
         return false;
 
     if (source_id == SRC_CLIENT)
     {
         *session_data->infractions[source_id] += INF_C2S_PUSH;
-        session_data->events[source_id]->create_event(EVENT_C2S_PUSH);
+        session_data->create_event(source_id, EVENT_C2S_PUSH);
         return false;
     }
 
@@ -109,6 +110,8 @@ void Http2PushPromiseFrame::analyze_http1(Packet* p)
         // can't send request or push-promise headers to http_inspect, but response will still
         // be processed
         stream->set_state(SRC_CLIENT, STREAM_ERROR);
+        if (pseudo_headers_complete)
+            session_data->notify_inspection_issue(EVENT_REQUEST_WITHOUT_METHOD);
         return;
     }
 
@@ -134,15 +137,11 @@ void Http2PushPromiseFrame::update_stream_state()
         (stream->get_state(SRC_CLIENT) == STREAM_ERROR));
 }
 
-uint32_t Http2PushPromiseFrame::get_promised_stream_id(Http2EventGen* const events,
-    Http2Infractions* const infractions, const uint8_t* data_buffer, uint32_t data_len)
+uint32_t Http2PushPromiseFrame::get_promised_stream_id(
+    const uint8_t* data_buffer, uint32_t data_len)
 {
     if (data_len < PROMISED_ID_LENGTH)
-    {
-        events->create_event(EVENT_INVALID_PUSH_FRAME);
-        *infractions += INF_PUSH_FRAME_TOO_SHORT;
         return NO_STREAM_ID;
-    }
 
     // the first four bytes of the push_promise frame are the pushed stream ID
     return get_stream_id_from_buffer(data_buffer);

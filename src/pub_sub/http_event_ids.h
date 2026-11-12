@@ -40,6 +40,7 @@ struct HttpEventIds
     END_OF_TRANSACTION,
     HTTP_PUBLISH_LENGTH,
     MIME_FORM_DATA,
+    INSPECTION_OUTCOME,
 
     num_ids
 }; };

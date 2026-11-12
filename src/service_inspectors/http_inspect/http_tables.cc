@@ -435,6 +435,7 @@ const PegInfo HttpModule::peg_names[PEG_COUNT_MAX+1] =
     { CountType::SUM, "max_header_value_exceeded", "total number of HTTP messages with a header value exceeding the configured maximum length" },
     { CountType::SUM, "denied_metacharacters", "total number of HTTP requests flagged for denied metacharacters" },
     { CountType::SUM, "invalid_cl_or_te", "total number of HTTP messages with an invalid Content-Length or Transfer-Encoding header" },
+    { CountType::SUM, "inspection_outcomes", "HTTP inspection outcome notifications published" },
     { CountType::END, nullptr, nullptr }
 };
 

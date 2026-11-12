@@ -54,6 +54,8 @@ public:
     bool set(const char*, snort::Value&, snort::SnortConfig*) override;
     unsigned get_gid() const override { return Http2Enums::HTTP2_GID; }
     const snort::RuleMap* get_rules() const override { return http2_events; }
+    static const char* get_event_message(uint32_t sid);
+
     const Http2ParaList* get_once_params()
     {
         Http2ParaList* ret_val = params;

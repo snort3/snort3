@@ -38,6 +38,7 @@
 #include "http_stream_splitter.h"
 
 class HttpApi;
+class HttpFlowData;
 class HttpParam;
 class HttpIpsOption;
 
@@ -94,12 +95,20 @@ public:
     unsigned get_pub_id()
     { return pub_id; }
 
+    static void create_event(unsigned pub_id, snort::Flow* flow, const HttpFlowData& session,
+        HttpCommon::SourceId source_id, int sid);
+    static void publish_inspection_outcome(
+        unsigned pub_id, snort::Flow* flow, uint32_t gid, uint32_t sid);
+
     const uint8_t* adjust_log_packet(snort::Packet* p, uint16_t& length) override;
 
 private:
     friend HttpApi;
     friend HttpStreamSplitter;
     friend HttpIpsOption;
+
+    // The caller already generated the built-in.
+    static void notify_inspection_issue(unsigned pub_id, snort::Flow* flow, int sid);
 
     HttpStreamSplitter splitter[2] = { { true, this }, { false, this } };
 

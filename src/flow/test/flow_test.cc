@@ -521,6 +521,111 @@ TEST(flow_restart_event_test, packetless_restart_does_not_publish)
     UNSIGNED_LONGS_EQUAL(0, session->restart_setup_calls);
 }
 
+class NotificationCleanupFlowData : public FlowData
+{
+public:
+    explicit NotificationCleanupFlowData(bool& cleanup_observed_) :
+        FlowData(FlowData::create_flow_data_id()), cleanup_observed(cleanup_observed_)
+    { }
+
+    ~NotificationCleanupFlowData() override
+    {
+        cleanup_observed = owner_flow && owner_flow->inspector_event_notifications_requested();
+    }
+
+    FLOW_DATA_SIZE_OF(NotificationCleanupFlowData)
+
+private:
+    bool& cleanup_observed;
+};
+
+TEST_GROUP(inspector_event_notifications)
+{
+};
+
+TEST(inspector_event_notifications, disabled_by_default)
+{
+    Flow flow;
+    CHECK_FALSE(flow.inspector_event_notifications_requested());
+}
+
+TEST(inspector_event_notifications, repeated_requests_keep_notifications_enabled)
+{
+    Flow flow;
+    flow.request_inspector_event_notifications();
+    flow.request_inspector_event_notifications();
+    CHECK_TRUE(flow.inspector_event_notifications_requested());
+}
+
+TEST(inspector_event_notifications, restart_preserves_interest_with_retained_flow_data)
+{
+    Flow flow;
+    TestFlowData::init();
+    auto* data = new TestFlowData(1);
+    flow.set_flow_data(data);
+    flow.request_inspector_event_notifications();
+
+    flow.restart(false);
+
+    CHECK_TRUE(flow.inspector_event_notifications_requested());
+    POINTERS_EQUAL(data, flow.get_flow_data(TestFlowData::module_id));
+}
+
+TEST(inspector_event_notifications, full_removal_clears_interest_after_cleanup)
+{
+    bool cleanup_observed = false;
+    Flow flow;
+    flow.set_flow_data(new NotificationCleanupFlowData(cleanup_observed));
+    flow.request_inspector_event_notifications();
+
+    flow.free_flow_data();
+
+    CHECK_TRUE(cleanup_observed);
+    CHECK_FALSE(flow.inspector_event_notifications_requested());
+}
+
+TEST(inspector_event_notifications, full_restart_clears_interest_after_cleanup)
+{
+    bool cleanup_observed = false;
+    Flow flow;
+    flow.set_flow_data(new NotificationCleanupFlowData(cleanup_observed));
+    flow.request_inspector_event_notifications();
+
+    flow.restart(true);
+
+    CHECK_TRUE(cleanup_observed);
+    CHECK_FALSE(flow.inspector_event_notifications_requested());
+}
+
+TEST(inspector_event_notifications, individual_removal_preserves_shared_interest)
+{
+    bool cleanup_observed = false;
+    Flow flow;
+    TestFlowData::init();
+    auto* retained_data = new TestFlowData(1);
+    flow.set_flow_data(retained_data);
+    auto* removed_data = new NotificationCleanupFlowData(cleanup_observed);
+    flow.set_flow_data(removed_data);
+    flow.request_inspector_event_notifications();
+
+    flow.free_flow_data(removed_data);
+
+    CHECK_TRUE(cleanup_observed);
+    CHECK_TRUE(flow.inspector_event_notifications_requested());
+    POINTERS_EQUAL(retained_data, flow.get_flow_data(TestFlowData::module_id));
+}
+
+TEST(inspector_event_notifications, consumer_can_request_notifications_after_full_removal)
+{
+    Flow flow;
+    flow.request_inspector_event_notifications();
+    flow.free_flow_data();
+
+    flow.request_inspector_event_notifications();
+
+    CHECK_TRUE(flow.inspector_event_notifications_requested());
+}
+
 TEST_GROUP(flow_data_test)
 {
 };

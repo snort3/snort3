@@ -422,8 +422,10 @@ StreamSplitter::Status HttpStreamSplitter::call_cutter(Flow* flow, HttpFlowData*
             else if (session_data ->type_expected[source_id] == HttpCommon::SEC_STATUS)
                 event = HttpEnums::EVENT_STAT_TOO_LONG;
 
-            session_data->events[source_id]->create_event(event);
-            session_data->events[source_id]->create_event(HttpEnums::EVENT_LOSS_OF_SYNC);
+            HttpInspect::create_event(my_inspector->get_pub_id(), flow, *session_data,
+                source_id, event);
+            HttpInspect::create_event(my_inspector->get_pub_id(), flow, *session_data,
+                source_id, EVENT_LOSS_OF_SYNC);
             type = SEC_ABORT;
             delete cutter;
             cutter = nullptr;
@@ -473,13 +475,21 @@ StreamSplitter::Status HttpStreamSplitter::call_cutter(Flow* flow, HttpFlowData*
         // Wait patiently for more data
         return status_value(StreamSplitter::SEARCH);
     case SCAN_ABORT:
+      {
         if (type == SEC_STATUS && session_data->expected_trans_num[SRC_SERVER] == session_data->zero_nine_expected)
             return handle_zero_nine(flow, session_data, data, length, flush_offset, type, cutter);
+
+        const uint32_t cause_sid = cutter->get_abort_event_sid();
         type = SEC_ABORT;
         delete cutter;
         cutter = nullptr;
-        session_data->events[source_id]->create_event(HttpEnums::EVENT_LOSS_OF_SYNC);
+        HttpInspect::create_event(my_inspector->get_pub_id(), flow, *session_data,
+            source_id, EVENT_LOSS_OF_SYNC);
+
+        // The cutter already created the cause-specific built-in.
+        HttpInspect::notify_inspection_issue(my_inspector->get_pub_id(), flow, cause_sid);
         return status_value(StreamSplitter::ABORT);
+      }
     case SCAN_DISCARD:
     case SCAN_DISCARD_PIECE:
         prepare_flush(session_data, flush_offset, SEC_DISCARD, cutter->get_num_flush(), 0, 0,
@@ -673,6 +683,7 @@ StreamSplitter::Status HttpStreamSplitter::implement_scan(Flow* flow, const uint
     if (type == SEC_ABORT)
         return status_value(StreamSplitter::ABORT);
 
+    // PAF bounds wire scans; HTTP/2 assistant buffers are also bounded.
     if (length > MAX_OCTETS)
     {
         assert(false);

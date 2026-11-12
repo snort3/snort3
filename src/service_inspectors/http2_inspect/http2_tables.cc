@@ -79,6 +79,7 @@ const RuleMap Http2Module::http2_events[] =
     { EVENT_SETTINGS_QUEUE_UNDERFLOW, "setting acknowledgment without actual settings" },
     { EVENT_ABOVE_SETTINGS_MAX_FRAME_SIZE, "settings frame size greater than settings_max_frame_size"},
     { EVENT_EXCESSIVE_RST_STREAM, "excessive RST_STREAM frames indicating possible rapid reset attack" },
+    { EVENT_INCOMPLETE_HEADER_BLOCK, "HTTP/2 incomplete header block prevents start-line reconstruction" },
     { 0, nullptr }
 };
 

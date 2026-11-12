@@ -57,7 +57,22 @@ Http2HeadersFrameHeader::Http2HeadersFrameHeader(const uint8_t* header_buffer,
         const bool pseudo_headers_complete = are_pseudo_headers_complete();
         if (!start_line_generator->generate_start_line(start_line, pseudo_headers_complete,
             session_data->hi, session_data->flow))
+        {
             stream->set_state(source_id, STREAM_ERROR);
+
+            // With complete pseudoheaders, the generator handles the built-in.
+            if (pseudo_headers_complete)
+            {
+                const auto cause_sid = source_id == SRC_CLIENT ?
+                    EVENT_REQUEST_WITHOUT_METHOD : EVENT_RESPONSE_WITHOUT_STATUS;
+                session_data->notify_inspection_issue(cause_sid);
+            }
+            else
+            {
+                *session_data->infractions[source_id] += INF_INCOMPLETE_HEADER_BLOCK;
+                session_data->create_event(source_id, EVENT_INCOMPLETE_HEADER_BLOCK);
+            }
+        }
     }
 }
 

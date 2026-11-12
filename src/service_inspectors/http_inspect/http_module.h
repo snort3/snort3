@@ -183,6 +183,7 @@ public:
     bool set(const char*, snort::Value&, snort::SnortConfig*) override;
     unsigned get_gid() const override { return HttpEnums::HTTP_GID; }
     const snort::RuleMap* get_rules() const override { return http_events; }
+    static const char* get_event_message(uint32_t sid);
 
     const HttpParaList* get_once_params()
     {

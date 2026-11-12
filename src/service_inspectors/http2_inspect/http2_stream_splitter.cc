@@ -107,7 +107,9 @@ StreamSplitter::Status Http2StreamSplitter::scan(Packet* pkt, const uint8_t* dat
 
     if (ret_val == StreamSplitter::SEARCH && session_data->bytes_scanned[source_id] >= MAX_OCTETS)
     {
-        assert(false);
+        *session_data->infractions[source_id] += INF_NON_DATA_FRAME_TOO_LONG;
+        session_data->create_event(source_id, EVENT_NON_DATA_FRAME_TOO_LONG);
+        session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
         ret_val = StreamSplitter::ABORT;
     }
 

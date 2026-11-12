@@ -30,6 +30,7 @@
 #include "http_common.h"
 #include "http_compress_stream.h"
 #include "http_enum.h"
+#include "http_inspect.h"
 #include "http_module.h"
 #include "http_msg_body.h"
 #include "http_msg_head_shared.h"
@@ -86,7 +87,8 @@ void HttpMsgSection::add_infraction(int infraction)
 
 void HttpMsgSection::create_event(int sid)
 {
-    session_data->events[source_id]->create_event(sid);
+    HttpInspect::create_event(transaction->get_pub_id(), flow, *session_data,
+        source_id, sid);
 }
 
 void HttpMsgSection::update_depth() const

@@ -98,6 +98,7 @@ HttpInspect::HttpInspect(HttpParaList const* params)
 const uint8_t* HttpInspect::adjust_log_packet(snort::Packet*, uint16_t&) { return nullptr; }
 void HttpInspect::clear(snort::Packet*) { }
 bool HttpInspect::configure(snort::SnortConfig*) { return true; }
+void HttpInspect::publish_inspection_outcome(unsigned, snort::Flow*, uint32_t, uint32_t) { }
 void HttpInspect::eval(snort::Packet*) { }
 void HttpInspect::eval(snort::Packet*, HttpCommon::SourceId, const uint8_t*, uint16_t) { }
 void HttpInspect::finish_hx_body(snort::Flow*, HttpCommon::SourceId,
@@ -151,8 +152,7 @@ THREAD_LOCAL PegCount Http2Module::peg_counts[Http2Enums::PEG_COUNT__MAX] = { };
 
 HpackDynamicTable::~HpackDynamicTable() { }
 
-uint32_t Http2PushPromiseFrame::get_promised_stream_id(Http2EventGen* const,
-    Http2Infractions* const, const uint8_t*, uint32_t) { return 0; }
+uint32_t Http2PushPromiseFrame::get_promised_stream_id(const uint8_t*, uint32_t) { return 0; }
 
 snort::StreamSplitter::Status Http2StreamSplitter::scan(snort::Packet*, const uint8_t*, uint32_t,
     uint32_t, uint32_t*) { return snort::StreamSplitter::FLUSH; }

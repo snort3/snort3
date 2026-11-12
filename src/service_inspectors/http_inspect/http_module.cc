@@ -223,6 +223,17 @@ ProfileStats* HttpModule::get_profile() const
 
 THREAD_LOCAL PegCount HttpModule::peg_counts[PEG_COUNT_MAX] = { };
 
+const char* HttpModule::get_event_message(uint32_t sid)
+{
+    for (const RuleMap* event = http_events; event->sid != 0; ++event)
+    {
+        if (event->sid == sid)
+            return event->msg;
+    }
+
+    return nullptr;
+}
+
 bool HttpModule::begin(const char* fqn, int, SnortConfig*)
 {
     if (strcmp(fqn, "http_inspect"))

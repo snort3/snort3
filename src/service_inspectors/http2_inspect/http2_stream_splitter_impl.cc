@@ -124,7 +124,7 @@ void Http2StreamSplitter::update_injection_status(Http2FlowData* session_data, P
 }
 
 void Http2StreamSplitter::data_frame_header_checks(Http2FlowData* session_data,
-     HttpCommon::SourceId source_id)
+    SourceId source_id)
 {
     Http2Stream* const stream = session_data->find_stream(session_data->current_stream[source_id]);
 
@@ -133,12 +133,12 @@ void Http2StreamSplitter::data_frame_header_checks(Http2FlowData* session_data,
         if (!(stream && (stream->get_state(source_id) == STREAM_ERROR)))
         {
             *session_data->infractions[source_id] += INF_FRAME_SEQUENCE;
-            session_data->events[source_id]->create_event(EVENT_FRAME_SEQUENCE);
             if (stream)
             {
                 // FIXIT-E need to do this even if the stream does not exist yet
                 stream->set_state(source_id, STREAM_ERROR);
             }
+            session_data->create_event(source_id, EVENT_FRAME_SEQUENCE);
         }
     }
 }
@@ -209,8 +209,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
             session_data->payload_discard[source_id] = true;
             return StreamSplitter::FLUSH;
         case V_BAD:
-            session_data->events[source_id]->create_event(EVENT_PREFACE_MATCH_FAILURE);
-            session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+            session_data->create_event(source_id, EVENT_PREFACE_MATCH_FAILURE);
+            session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
             return StreamSplitter::ABORT;
         case V_TBD:
             session_data->preface_octets_seen += length;
@@ -277,8 +277,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                      (old_stream_id != session_data->current_stream[source_id])))
                 {
                     *session_data->infractions[source_id] += INF_MISSING_CONTINUATION;
-                    session_data->events[source_id]->create_event(EVENT_MISSING_CONTINUATION);
-                    session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+                    session_data->create_event(source_id, EVENT_MISSING_CONTINUATION);
+                    session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
                     return StreamSplitter::ABORT;
                 }
 
@@ -303,8 +303,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                     if (!session_data->continuation_expected[source_id])
                     {
                         *session_data->infractions[source_id] += INF_UNEXPECTED_CONTINUATION;
-                        session_data->events[source_id]->create_event(EVENT_UNEXPECTED_CONTINUATION);
-                        session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+                        session_data->create_event(source_id, EVENT_UNEXPECTED_CONTINUATION);
+                        session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
                         return StreamSplitter::ABORT;
                     }
                     // Do flags check for continuation frame, since it is not saved
@@ -312,7 +312,7 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                     if ((frame_flags & FLAG_END_HEADERS) != frame_flags)
                     {
                         *session_data->infractions[source_id] += INF_INVALID_FLAG;
-                        session_data->events[source_id]->create_event(EVENT_INVALID_FLAG);
+                        session_data->create_event(source_id, EVENT_INVALID_FLAG);
                     }
                     accumulated_frame_length += frame_length + FRAME_HEADER_LENGTH;
                 }
@@ -322,8 +322,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                 {
                     // FIXIT-E long non-data frames may need to be supported
                     *session_data->infractions[source_id] += INF_NON_DATA_FRAME_TOO_LONG;
-                    session_data->events[source_id]->create_event(EVENT_NON_DATA_FRAME_TOO_LONG);
-                    session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+                    session_data->create_event(source_id, EVENT_NON_DATA_FRAME_TOO_LONG);
+                    session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
                     return StreamSplitter::ABORT;
                 }
 
@@ -336,9 +336,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                     if (frame_length == 0)
                     {
                         *session_data->infractions[source_id] += INF_PADDING_ON_EMPTY_FRAME;
-                        session_data->events[source_id]->create_event(
-                            EVENT_PADDING_ON_EMPTY_FRAME);
-                        session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+                        session_data->create_event(source_id, EVENT_PADDING_ON_EMPTY_FRAME);
+                        session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
                         return StreamSplitter::ABORT;
                     }
                     session_data->scan_state[source_id] = SCAN_PADDING_LENGTH;
@@ -383,8 +382,8 @@ StreamSplitter::Status Http2StreamSplitter::implement_scan(Http2FlowData* sessio
                     session_data->frame_lengths[source_id].back() - 1)
                 {
                     *session_data->infractions[source_id] += INF_PADDING_LEN;
-                    session_data->events[source_id]->create_event(EVENT_PADDING_LEN);
-                    session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+                    session_data->create_event(source_id, EVENT_PADDING_LEN);
+                    session_data->create_event(source_id, EVENT_LOSS_OF_SYNC);
                     return StreamSplitter::ABORT;
                 }
                 data_offset++;

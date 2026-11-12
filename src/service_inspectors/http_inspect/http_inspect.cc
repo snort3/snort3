@@ -29,9 +29,12 @@
 
 #include "detection/detection_engine.h"
 #include "flow/stream_flow.h"
+#include "flow/flow.h"
+#include "framework/data_bus.h"
 #include "log/unified2.h"
 #include "protocols/packet.h"
 #include "pub_sub/http_event_ids.h"
+#include "pub_sub/http_inspection_event.h"
 #include "stream/stream.h"
 
 #include "http_common.h"
@@ -39,6 +42,7 @@
 #include "http_cutter.h"
 #include "http_enum.h"
 #include "http_field_buffer.h"
+#include "http_flow_data.h"
 #include "http_js_norm.h"
 #include "http_module.h"
 #include "http_msg_body.h"
@@ -150,6 +154,50 @@ bool HttpInspect::configure(SnortConfig* sc)
         pub_id = DataBus::get_id(http_pub_key);
 
     return true;
+}
+
+void HttpInspect::create_event(unsigned pub_id, Flow* flow, const HttpFlowData& session,
+    SourceId source_id, int sid)
+{
+    // Built-in suppression must not suppress the notification path.
+    session.events[source_id]->create_event(sid);
+    notify_inspection_issue(pub_id, flow, sid);
+}
+
+void HttpInspect::publish_inspection_outcome(
+    unsigned pub_id, Flow* flow, uint32_t gid, uint32_t sid)
+{
+    if (!sid || !flow || !DataBus::valid(pub_id) ||
+        !flow->inspector_event_notifications_requested())
+        return;
+
+    HttpInspectionEvent event(gid, sid);
+
+    DataBus::publish(
+        pub_id, HttpEventIds::INSPECTION_OUTCOME, event, flow);
+
+    HttpModule::increment_peg_counts(PEG_INSPECTION_OUTCOME);
+}
+
+void HttpInspect::notify_inspection_issue(unsigned pub_id, Flow* flow, int sid)
+{
+    switch (sid)
+    {
+    case EVENT_SIMPLE_REQUEST:
+    case EVENT_HEADERS_TOO_LONG:
+    case EVENT_BAD_REQ_LINE:
+    case EVENT_TOO_MUCH_LEADING_WS:
+    case EVENT_PARTIAL_START:
+    case EVENT_REQ_TOO_LONG:
+    case EVENT_UNEXPECTED_H2_PREFACE:
+        break;
+
+    default:
+        // Includes EVENT_LOSS_OF_SYNC: diagnostics only.
+        return;
+    }
+
+    publish_inspection_outcome(pub_id, flow, HttpEnums::HTTP_GID, static_cast<uint32_t>(sid));
 }
 
 void HttpInspect::show(const SnortConfig*) const

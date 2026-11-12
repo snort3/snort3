@@ -109,8 +109,10 @@ bool HttpStreamSplitter::finish(Flow* flow)
             (session_data->type_expected[source_id] == SEC_STATUS))
         {
             *session_data->get_infractions(source_id) += INF_PARTIAL_START;
-            session_data->events[source_id]->create_event(EVENT_PARTIAL_START);
-            session_data->events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
+            HttpInspect::create_event(my_inspector->get_pub_id(), flow, *session_data,
+                source_id, EVENT_PARTIAL_START);
+            HttpInspect::create_event(my_inspector->get_pub_id(), flow, *session_data,
+                source_id, EVENT_LOSS_OF_SYNC);
             return false;
         }
 

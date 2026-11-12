@@ -83,7 +83,9 @@ bool Http2DataCutter::check_http_state(Http2Stream* const stream)
         if (data_len > 0)
         {
             *session_data->infractions[source_id] += INF_UNEXPECTED_DATA_FRAME;
-            session_data->events[source_id]->create_event(EVENT_UNEXPECTED_DATA_FRAME);
+
+            // Discarded DATA does not reach eval_frame().
+            session_data->create_event(source_id, EVENT_UNEXPECTED_DATA_FRAME);
         }
         return false;
     }

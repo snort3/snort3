@@ -59,7 +59,7 @@ bool Http2HeadersFrameTrailer::valid_sequence(Http2Enums::StreamState state)
     if (state == STREAM_COMPLETE)
     {
         *session_data->infractions[source_id] += INF_FRAME_SEQUENCE;
-        session_data->events[source_id]->create_event(EVENT_FRAME_SEQUENCE);
+        session_data->create_event(source_id, EVENT_FRAME_SEQUENCE);
     }
     return false;
 }

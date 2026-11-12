@@ -44,6 +44,9 @@ public:
         HttpCommon::SourceId, snort::Flow* const);
     static void delete_transaction(HttpTransaction*, HttpFlowData*);
 
+    unsigned get_pub_id() const
+    { return pub_id; }
+
     HttpMsgRequest* get_request() const { return request; }
     void set_request(HttpMsgRequest* request);
 

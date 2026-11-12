@@ -124,6 +124,46 @@ void Http2FlowData::set_hi_flow_data(HttpFlowData* flow_data)
     stream->set_hi_flow_data(flow_data);
 }
 
+void Http2FlowData::create_event(SourceId source_id, int sid)
+{
+    // Existing diagnostics retain their own suppression.
+    events[source_id]->create_event(sid);
+    notify_inspection_issue(static_cast<uint32_t>(sid));
+}
+
+void Http2FlowData::notify_inspection_issue(uint32_t sid)
+{
+    // Apply the same selection to new and already-generated diagnostics.
+    switch (sid)
+    {
+    case EVENT_MISSING_CONTINUATION:
+    case EVENT_UNEXPECTED_CONTINUATION:
+    case EVENT_MISFORMATTED_HTTP2:
+    case EVENT_PREFACE_MATCH_FAILURE:
+    case EVENT_PADDING_LEN:
+    case EVENT_PADDING_ON_EMPTY_FRAME:
+    case EVENT_NON_DATA_FRAME_TOO_LONG:
+    case EVENT_FRAME_SEQUENCE:
+    case EVENT_C2S_PUSH:
+    case EVENT_UNEXPECTED_DATA_FRAME:
+    case EVENT_INCOMPLETE_HEADER_BLOCK:
+    case EVENT_TOO_MANY_STREAMS:
+    case EVENT_INVALID_PUSH_FRAME:
+    case EVENT_REQUEST_WITHOUT_METHOD:
+        break;
+
+    default:
+        // Includes EVENT_LOSS_OF_SYNC: the cause triggers the notification.
+        return;
+    }
+
+    if (hi)
+    {
+        HttpInspect::publish_inspection_outcome(
+            hi->get_pub_id(), flow, HTTP2_GID, sid);
+    }
+}
+
 Http2Stream* Http2FlowData::find_stream(const uint32_t key)
 {
     auto it = std::find_if(streams.begin(), streams.end(),
@@ -139,12 +179,12 @@ Http2Stream* Http2FlowData::get_processing_stream(const SourceId source_id, uint
     {
         if (concurrent_streams >= concurrent_streams_limit)
         {
-            *infractions[source_id] += INF_TOO_MANY_STREAMS;
-            events[source_id]->create_event(EVENT_TOO_MANY_STREAMS);
-            events[source_id]->create_event(EVENT_LOSS_OF_SYNC);
-            Http2Module::increment_peg_counts(PEG_FLOWS_OVER_STREAM_LIMIT);
             abort_flow[SRC_CLIENT] = true;
             abort_flow[SRC_SERVER] = true;
+            *infractions[source_id] += INF_TOO_MANY_STREAMS;
+            Http2Module::increment_peg_counts(PEG_FLOWS_OVER_STREAM_LIMIT);
+            create_event(source_id, EVENT_TOO_MANY_STREAMS);
+            create_event(source_id, EVENT_LOSS_OF_SYNC);
             return nullptr;
         }
 
@@ -239,12 +279,20 @@ uint32_t Http2FlowData::get_processing_stream_id() const
 void Http2FlowData::set_processing_stream_id(const SourceId source_id)
 {
     assert(processing_stream_id == NO_STREAM_ID);
+    processing_stream_id = current_stream[source_id];
     if (frame_type[source_id] == FT_PUSH_PROMISE)
-        processing_stream_id = Http2PushPromiseFrame::get_promised_stream_id(
-            events[source_id], infractions[source_id], frame_data[source_id],
-            frame_data_size[source_id]);
-    if (processing_stream_id == NO_STREAM_ID)
-        processing_stream_id = current_stream[source_id];
+    {
+        const uint32_t promised_stream_id = Http2PushPromiseFrame::get_promised_stream_id(
+            frame_data[source_id], frame_data_size[source_id]);
+        if (promised_stream_id != NO_STREAM_ID)
+            processing_stream_id = promised_stream_id;
+        else
+        {
+            // Report before stream allocation or validation can stop processing.
+            *infractions[source_id] += INF_PUSH_FRAME_TOO_SHORT;
+            create_event(source_id, EVENT_INVALID_PUSH_FRAME);
+        }
+    }
 }
 
 uint32_t Http2FlowData::get_current_stream_id(const SourceId source_id) const

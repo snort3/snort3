@@ -277,6 +277,8 @@ void Flow::free_flow_data()
 {
     flow_data.clear();
     stash.reset();
+    // Destructors may raise inspector events while releasing flow state.
+    flags.trigger_inspector_event = false;
 }
 
 void Flow::markup_packet_flags(Packet* p)

@@ -88,6 +88,7 @@ bool HttpStartCutter::find_eol(uint8_t octet, uint32_t idx, HttpInfractions* inf
 ScanResult HttpStartCutter::cut(const uint8_t* buffer, uint32_t length,
     HttpInfractions* infractions, HttpEventGen* events, uint32_t, bool, HXBodyState)
 {
+    abort_event_sid = 0;
     bool found_first_char = false;
     for (uint32_t k = 0; k < length; k++)
     {
@@ -112,7 +113,7 @@ ScanResult HttpStartCutter::cut(const uint8_t* buffer, uint32_t length,
                 else
                 {
                     *infractions += INF_TOO_MUCH_LEADING_WS;
-                    events->create_event(HttpEnums::EVENT_TOO_MUCH_LEADING_WS);
+                    create_abort_event(events, HttpEnums::EVENT_TOO_MUCH_LEADING_WS);
                     return SCAN_ABORT;
                 }
             }
@@ -182,7 +183,7 @@ HttpStartCutter::ValidationResult HttpRequestCutter::validate(uint8_t octet,
             if (octets_checked >= preface_len)
             {
                 *infractions += INF_HTTP2_IN_HI;
-                events->create_event(HttpEnums::EVENT_UNEXPECTED_H2_PREFACE);
+                create_abort_event(events, HttpEnums::EVENT_UNEXPECTED_H2_PREFACE);
                 return V_BAD;
             }
             return V_TBD;
@@ -199,7 +200,7 @@ HttpStartCutter::ValidationResult HttpRequestCutter::validate(uint8_t octet,
     if (!token_char[octet] || ++octets_checked > max_method_length)
     {
         create_event_request_line_not_valid(events, NON_RFC_CHAR);
-        events->create_event(HttpEnums::EVENT_BAD_REQ_LINE);
+        create_abort_event(events, HttpEnums::EVENT_BAD_REQ_LINE);
         return V_BAD;
     }
     return V_TBD;

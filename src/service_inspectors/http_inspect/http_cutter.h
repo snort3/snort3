@@ -51,6 +51,9 @@ public:
     virtual bool queued_request_line_not_valid() const { return false; }
     virtual HttpEnums::RequestLineInvalidReasonCode get_request_line_invalid_reason() const
     { return HttpEnums::RequestLineInvalidReasonCode::NONE; }
+    // Currently only HttpStartCutter subclasses return SCAN_ABORT.
+    // Zero means no recorded notification cause; the selector ignores it.
+    virtual uint32_t get_abort_event_sid() const { return 0; }
 
 protected:
     // number of octets processed by previous cut() calls that returned NOT_FOUND
@@ -64,6 +67,7 @@ class HttpStartCutter : public HttpCutter
 public:
     HttpEnums::ScanResult cut(const uint8_t* buffer, uint32_t length,
         HttpInfractions* infractions, HttpEventGen* events, uint32_t, bool, HttpCommon::HXBodyState) override;
+    uint32_t get_abort_event_sid() const override { return abort_event_sid; }
 
 protected:
     enum ValidationResult { V_GOOD, V_BAD, V_TBD };
@@ -75,7 +79,15 @@ protected:
         HttpEnums::RequestLineInvalidReasonCode) {}
     virtual void mark_method_not_present(HttpInfractions*, HttpEventGen*) {}
 
+    void create_abort_event(HttpEventGen* events, uint32_t sid)
+    {
+        // Preserve the cause even when the built-in is suppressed.
+        abort_event_sid = sid;
+        events->create_event(sid);
+    }
+
 private:
+    uint32_t abort_event_sid = 0;
     static const int MAX_LEADING_WHITESPACE = 20;
     virtual ValidationResult validate(uint8_t octet, HttpInfractions*, HttpEventGen*) = 0;
 };

@@ -43,8 +43,7 @@ public:
     bool valid_sequence(Http2Enums::StreamState state) override;
     void analyze_http1(snort::Packet*) override;
     void update_stream_state() override;
-    static uint32_t get_promised_stream_id(Http2EventGen* const events,
-        Http2Infractions* const infractions, const uint8_t* data_buffer, uint32_t data_len);
+    static uint32_t get_promised_stream_id(const uint8_t* data_buffer, uint32_t data_len);
 
     friend Http2Frame* Http2Frame::new_frame(const uint8_t*, const uint32_t, const uint8_t*,
         const uint32_t, Http2FlowData*, HttpCommon::SourceId, const Http2ParaList* params, Http2Stream* stream);

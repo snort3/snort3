@@ -213,6 +213,10 @@ protected:
 #endif
 
 private:
+    // Generate the built-in and notify; callers manage parser state.
+    void create_event(HttpCommon::SourceId source_id, int sid);
+    // Notify about a selected diagnostic whose built-in was already generated.
+    void notify_inspection_issue(uint32_t sid);
     Http2Stream* get_hi_stream();
     Http2Stream* find_stream(const uint32_t key);
     void delete_processing_stream();

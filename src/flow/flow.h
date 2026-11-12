@@ -207,6 +207,15 @@ public:
             flow_data.erase(fd->get_id());
     }
     void free_flow_data();
+
+    // Interest is shared by consumers and remains active through cleanup.
+    // Full FlowData removal clears it; retaining FlowData preserves it.
+    void request_inspector_event_notifications()
+    { flags.trigger_inspector_event = true; }
+
+    bool inspector_event_notifications_requested() const
+    { return flags.trigger_inspector_event; }
+
     void call_handlers(Packet* p,
         FlowDataStore::FlowDataHandlerType handler_type = FlowDataStore::HANDLER_RETRANSMIT) const
     {
@@ -575,6 +584,7 @@ public:  // FIXIT-M privatize if possible
         bool in_allowlist : 1; // Set if the flow is in the allowlist
         bool allowed_on_excess : 1; // Set if the flow is allowed on excess
         bool do_not_decrypt :1; //set when decided to not to decrypt
+        bool trigger_inspector_event : 1; // A consumer requested rule-independent inspector events
     } flags = {};
 
     int32_t client_intf = 0;

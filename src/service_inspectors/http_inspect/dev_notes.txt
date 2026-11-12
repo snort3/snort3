@@ -148,3 +148,52 @@ include::dev_notes_decompression.txt[]
 ==== Splitter-time request-limit buffers
 
 include::dev_notes_splitter_buffers.txt[]
+
+==== HTTP inspection outcomes
+
+The HTTP inspector publishes HttpEventIds::INSPECTION_OUTCOME on http_pub_key for
+selected HTTP/1 and HTTP/2 diagnostics in either direction. Flows opt in through
+Flow::request_inspector_event_notifications(); subscribing alone does not opt in.
+Publication is independent of IPS rule loading and built-in event suppression.
+Notification eligibility is selected by diagnostic SID, independent of direction,
+parser phase, packet context, or stream ID. If a path has already recorded the
+built-in diagnostic, it can publish the outcome using that SID without recording
+the diagnostic again. These notifications report inspection outcomes; they do not
+indicate successful authorization.
+
+HttpInspectionEvent exposes an opaque 64-bit diagnostic code through get_code()
+and existing built-in text through get_message(), which returns an empty string
+for unknown codes.
+
+DataBus invokes subscribers synchronously. The event is valid only during the
+callback; get_packet() returns nullptr. Use the callback Flow to access needed
+context, and copy any data that must outlive the callback.
+
+Outcomes are published for a selected set of HTTP/1 and HTTP/2 diagnostic causes,
+including HTTP/0.9 handling, selected request-line and header failures, and
+selected HTTP/2 protocol and stream failures. EVENT_LOSS_OF_SYNC itself is not
+selected. Waiting for more data or Flow completion alone does not publish an
+outcome.
+
+An HTTP/2 header block can reach MAX_OCTETS while still waiting for END_HEADERS.
+SEARCH at that limit aborts inspection with EVENT_NON_DATA_FRAME_TOO_LONG and
+EVENT_LOSS_OF_SYNC, publishing the selected cause on interested Flows.
+A block that completes at exactly the limit still flushes normally.
+
+The HTTP/1 length > MAX_OCTETS scan guard is defensive, not the normal size-limit
+path. Both TCP PAF and user-stream PAF bound wire scans to MAX_OCTETS. HTTP/2
+assistant headers are bounded by the HPACK output buffer; its decoded-work
+budget also includes pseudoheaders before they are removed, bounding synthesized
+request lines. Assistant body scans are subsets of the bounded wire scan.
+Oversized HTTP/1 request lines and headers instead reach the cutter limit,
+which queues EVENT_REQ_TOO_LONG or EVENT_HEADERS_TOO_LONG and loss of sync
+before returning ABORT, including when a single TCP segment exceeds MAX_OCTETS.
+
+Each selected cause occurrence can publish independently of earlier outcomes
+on the Flow, before or after REQUEST_HEADER. Parser terminal states still control
+further processing. Outcomes do not necessarily abort the connection. Short
+PUSH_PROMISE frames report their cause before stream allocation can fail.
+
+http_inspect.inspection_outcomes is a SUM peg counting publications after gating,
+including those without subscribers. It counts publications rather than handler
+calls. Existing built-in generation and IPS reporting retain their own behavior.

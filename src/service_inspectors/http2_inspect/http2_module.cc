@@ -52,6 +52,17 @@ ProfileStats* Http2Module::get_profile() const
 
 THREAD_LOCAL PegCount Http2Module::peg_counts[PEG_COUNT__MAX] = { };
 
+const char* Http2Module::get_event_message(uint32_t sid)
+{
+    for (const RuleMap* event = http2_events; event->sid != 0; ++event)
+    {
+        if (event->sid == sid)
+            return event->msg;
+    }
+
+    return nullptr;
+}
+
 bool Http2Module::begin(const char*, int, SnortConfig*)
 {
     delete params;
