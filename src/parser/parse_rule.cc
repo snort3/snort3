@@ -1373,7 +1373,6 @@ void parse_rule_process_rtn(RuleTreeNode* rtn)
     else
         rtn->flags &= ~RuleTreeNode::ANY_DST_PORT;
 
-    head_count++;
     SetupRTNFuncList(rtn);
 }
 

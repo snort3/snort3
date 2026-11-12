@@ -108,7 +108,10 @@ void RuleStateMap::apply(
     }
 
     if ( clone_policy )
+    {
         clone_policy->rules_shared++;
+        parse_rule_inc_head_count();
+    }
 
     // policy 0 RTNs stay distinct until reduce_rtns: clones resolve their variable names
     if ( ips_num and !sc->dump_rule_info() )
@@ -449,6 +452,33 @@ TEST_CASE("RuleStateMap apply shares equal RTNs outside the default policy", "[R
 
     // four counted clones, one RTN kept
     CHECK(parse_rule_get_head_count() == heads + 1);
+}
+
+TEST_CASE("RuleStateMap apply counts shared RTNs without rebinding variables", "[RuleStateMap]")
+{
+    RuleStateTestRules rules;
+    REQUIRE(rules.ready);
+    const auto* policy = rules.sc.policy_map->get_ips_policy(1);
+    REQUIRE(policy);
+    REQUIRE(sfvt_lookup_var(policy->ip_vartable, "test_net") == nullptr);
+    REQUIRE(PortObjectSetName(rules.ports, "test_ports") == 0);
+    REQUIRE(PortVarTableFind(policy->portVarTable, rules.ports->name, false) == nullptr);
+    const int heads = parse_rule_get_head_count();
+
+    for ( auto& otn : rules.otns )
+    {
+        rules.add_rule(otn);
+        rules.apply(otn, 0);
+        rules.apply(otn, 1);
+        CHECK(parse_rule_get_head_count() == heads + 1);
+    }
+
+    const RuleTreeNode* shared = getRtnFromOtn(&rules.otns[0], 1);
+    REQUIRE(shared);
+    CHECK(shared->otnRefCount == 4);
+
+    for ( const auto& otn : rules.otns )
+        CHECK(getRtnFromOtn(&otn, 1) == shared);
 }
 
 TEST_CASE("RuleStateMap apply keeps the RTN when a state is applied again", "[RuleStateMap]")
