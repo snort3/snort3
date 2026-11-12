@@ -381,3 +381,17 @@ Future security enhancements under consideration:
 * TLS/SSL encryption
 * Client certificate authentication
 
+=== Crash Mitigator
+
+The experimental crash mitigator (`--enable-mitigator`) can be configured to
+execute an external script on each mitigated signal via the `mitigator.exec`
+option. The script is invoked by a child process that inherits the parent's
+privileges at fork time. If Snort has not dropped privileges (no `-u`/`-g`
+options), the script runs with the same elevated privileges as the Snort
+process.
+
+WARNING: Ensure the configured script path and its contents are trusted and
+protected with appropriate file permissions (e.g. owned by root, mode 755).
+A compromised script would execute with Snort's privileges on every mitigated
+signal.
+

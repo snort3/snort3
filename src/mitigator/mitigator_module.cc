@@ -25,13 +25,16 @@
 
 #include <lua.hpp>
 
+#include "log/messages.h"
 #include "main.h"
+#include "main/shell.h"
 #include "main/snort.h"
 #include "main/snort_config.h"
 #include "managers/plugin_manager.h"
 
 #include "mitigator.h"
 #include "mitigator_context_processor.h"
+#include "mitigator_exec.h"
 
 namespace snort
 {
@@ -219,6 +222,8 @@ void MitigatorModule::generate_params()
 
         params.emplace_back("modules", Parameter::PT_TABLE, mitigator_modules_params.data(), nullptr,
             "modules mitigator option");
+        params.emplace_back("exec", Parameter::PT_STRING, nullptr, nullptr,
+            "path to external script invoked on each mitigated signal");
         params.emplace_back(nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr);
 
         return params;
@@ -252,6 +257,17 @@ bool MitigatorModule::set(const char* fqn, Value& v, SnortConfig*)
 {
     if ( Snort::is_reloading() )
         return true;
+
+    if ( v.is("exec") )
+    {
+        if ( !Shell::get_lua_sandbox().empty() )
+        {
+            ParseWarning(WARN_CONF, "mitigator.exec is ignored when Lua sandbox is enabled");
+            return true;
+        }
+        mitigator_exec_set_script(v.get_string());
+        return true;
+    }
 
     if( strstr(fqn, "mitigator.modules.") == fqn )
     {
@@ -287,7 +303,10 @@ bool MitigatorModule::end(const char*, int level, SnortConfig*)
     if (Snort::is_reloading())
         LogMessage("Mitigator: reload is not supported, configuration unchanged.\n");
     else
+    {
         sync_global_enabled();
+        mitigator_exec_start();
+    }
 
     return true;
 }

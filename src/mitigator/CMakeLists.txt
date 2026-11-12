@@ -19,6 +19,8 @@ set ( MITIGATOR_SOURCES
     mitigator_context_processor.h
     mitigator_exception.cc
     mitigator_exception.h
+    mitigator_exec.cc
+    mitigator_exec.h
     mitigator_helpers.h
     mitigator_module.cc
     mitigator_module.h

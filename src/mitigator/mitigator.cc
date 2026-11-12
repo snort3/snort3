@@ -41,6 +41,7 @@
 #include "utils/util.h"
 
 #include "mitigator_context_processor.h"
+#include "mitigator_exec.h"
 
 static THREAD_LOCAL bool s_mitigation_active = false;
 
@@ -101,6 +102,8 @@ bool mitigator_is_enabled()
 
 bool mitigator_disable()
 {
+    mitigator_exec_shutdown();
+
     if ( auto* context = MitigationContextProcessor::global_context() )
     {
         context->enabled = false;
@@ -230,10 +233,15 @@ MitigationAction process_context(const MitigationConfig& config)
 
     context->policy = policies;
 
-    if ( context->abort_on_flags & static_cast<uint32_t>(policies->action) )
-        return MitigationAction::Abort;
+    MitigationAction result = policies->action;
 
-    return policies->action;
+    if ( context->abort_on_flags & static_cast<uint32_t>(result) )
+        result = MitigationAction::Abort;
+
+    if ( result != MitigationAction::Abort and result != MitigationAction::Undefined )
+        mitigator_exec_notify(static_cast<uint32_t>(getpid()));
+
+    return result;
 }
 
 static int mitigator_event_action(const char* action)

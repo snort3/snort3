@@ -153,6 +153,43 @@ sessions invalidated), use `MitigationCleanup` to provide a cleanup callback
 that runs on every recoverable action (Ignore, Drop, Block), before
 the default value is returned or the exception propagates.
 
+==== External Script Execution
+
+The `exec` option configures a path to an external script that is
+invoked on each mitigated signal (Ignore, Block, or Drop — not Abort):
+
+    mitigator =
+    {
+        exec = './notify.sh',
+        modules = { ... }
+    }
+
+**Architecture**
+
+A persistent child process (`snort_mitigator`) is forked at config time
+from `MitigatorModule::end()`. The child blocks on a Unix socket waiting
+for notifications. On each mitigated signal, the parent sends the Snort
+PID over the socket. The child then fork+exec's the configured script
+with the PID as its sole argument.
+
+* The child inherits the parent's privileges at fork time.
+* The child resets SIGCHLD to SIG_DFL to correctly waitpid on scripts.
+* The child is a persistent process (~20-30 KB overhead). It avoids
+  forking on the packet-processing path during signal recovery.
+* The script path is configured in `snort.lua`.
+* On shutdown, `mitigator_disable()` closes the socket. The child
+  detects EOF and exits on its own.
+* The Abort action intentionally does not trigger script execution
+  to avoid duplicate invocations with external process managers that
+  run their own crash-handling scripts on process termination.
+
+**Script interface**
+
+The script receives the Snort PID as its sole argument. It is
+responsible for collecting whatever crash data it needs (e.g. reading
+backtrace output from stderr, gathering version information from the
+host).
+
 ==== AppID Policy
 
 The AppID mitigator wraps third-party discovery (`tp_discovery`) where crashes
