@@ -61,6 +61,10 @@ bool get_buf_sip(unsigned id, snort::Packet* p, snort::InspectionBuffer& b)
         return false;
 
     const SIP_Roptions& ropts = sd->ropts;
+
+    if (!p->context or ropts.buf_id != p->context->context_num)
+        return false;
+
     const uint8_t* data = (id == SIP_HEADER_ID) ? ropts.header_data : ropts.body_data;
     unsigned len = (id == SIP_HEADER_ID) ? ropts.header_len : ropts.body_len;
     if (!data or !len)
@@ -169,6 +173,7 @@ static inline int SIP_Process(Packet* p, SIPData* sessp, SIP_PROTO_CONF* config)
     pRopts->body_len = sipMsg.bodyLen;
     pRopts->body_data = sipMsg.body_data;
     pRopts->status_code = sipMsg.status_code;
+    pRopts->buf_id = p->context ? p->context->context_num : 0;
 
     sip_freeMsg(&sipMsg);
     return status;

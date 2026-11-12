@@ -30,6 +30,8 @@
 
 struct SIP_Roptions
 {
+    uint64_t buf_id;
+
     const char* method_data;
     uint16_t method_len;
 
