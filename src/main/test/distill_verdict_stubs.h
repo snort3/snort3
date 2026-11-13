@@ -178,6 +178,7 @@ int SFDAQInstance::set_packet_verdict_reason(DAQ_Msg_h, uint8_t) { return 0; }
 DetectionEngine::DetectionEngine() { context = nullptr; }
 DetectionEngine::~DetectionEngine() = default;
 void DetectionEngine::onload() { }
+// cppcheck-suppress unusedFunction ; entry point retained for external, conditional, or test use
 void DetectionEngine::trace_detection_policy_changes(const IpsPolicy*) { }
 void DetectionEngine::thread_init() { }
 void DetectionEngine::thread_term() { }
