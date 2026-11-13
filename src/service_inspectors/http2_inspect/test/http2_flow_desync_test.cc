@@ -146,6 +146,12 @@ unsigned HttpTestManager::test_output = IN_NONE;
 
 Http2Frame* Http2Frame::new_frame(const uint8_t*, const uint32_t, const uint8_t*, const uint32_t,
     Http2FlowData*, HttpCommon::SourceId, const Http2ParaList*, Http2Stream*) { return nullptr; }
+// Defining the key function emits the Http2Frame vtable that the optimized build needs.
+const Field& Http2Frame::get_buf(unsigned) { return Field::FIELD_NULL; }
+const uint8_t* Http2Frame::get_frame_data(uint32_t& length) const { length = 0; return nullptr; }
+#ifdef REG_TEST
+void Http2Frame::print_frame(FILE*) { }
+#endif
 
 THREAD_LOCAL snort::ProfileStats Http2Module::http2_profile;
 THREAD_LOCAL PegCount Http2Module::peg_counts[Http2Enums::PEG_COUNT__MAX] = { };
