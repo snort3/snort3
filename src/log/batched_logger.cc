@@ -24,16 +24,20 @@
 #include "batched_logger.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <pthread.h>
 #include <sched.h>
 
 #include "control/control.h"
-#include "control/control_mgmt.h"
+
+#include "log/messages.h"
 #include "main/analyzer_command.h"
 #include "main/snort_config.h"
+#include "main/thread.h"
 #include "main/thread_config.h"
 #include "time/periodic.h"
 #include "utils/snort_pcre.h"
@@ -46,9 +50,58 @@ namespace BatchedLogger
 
 thread_local LogBuffer BatchedLogManager::buffer;
 BatchQueue BatchedLogManager::queue;
-std::thread BatchedLogManager::writer_thread;
+std::unique_ptr<std::thread> BatchedLogManager::writer_thread;
 std::atomic<bool> BatchedLogManager::running(false);
+std::atomic<unsigned> BatchedLogManager::pending_buffers(0);
 std::atomic<uint64_t> BatchQueue::overwrite_count(0);
+
+static std::atomic<bool> is_forked_child(false);
+
+// filter_gen is bumped by set_filter(); trace_limit_gen records the generation that hit its limit
+static std::atomic<uint64_t> filter_gen(0);
+static std::atomic<uint64_t> trace_limit_gen(0);
+static void (*trace_limit_handler)() = nullptr;
+
+// see dev_notes.txt "fork() handling"
+static void atfork_prepare_handler()
+{
+    BatchedLogManager::prepare_queue_for_fork();
+    fflush(stdout);
+    fflush(stderr);
+}
+
+static void atfork_parent_handler()
+{
+    BatchedLogManager::queue_unlock_after_fork();
+}
+
+static void atfork_child_handler()
+{
+    is_forked_child.store(true);
+    BatchedLogManager::handle_forked_child();
+}
+
+void BatchedLogManager::handle_forked_child()
+{
+    running.store(false);
+    // the parent's writer thread doesn't exist here; join()/detach() would fail
+    // coverity[leaked_storage]
+    static_cast<void>(writer_thread.release());
+
+    queue.reinit_for_fork();
+
+    // the parent still holds and will emit these bytes
+    buffer.discard();
+
+    // counts for threads that don't exist in the child
+    pending_buffers.store(0, std::memory_order_relaxed);
+}
+
+static struct ForkHandlerRegistrar {
+    ForkHandlerRegistrar() {
+        pthread_atfork(atfork_prepare_handler, atfork_parent_handler, atfork_child_handler);
+    }
+} fork_handler_registrar;
 
 class BatchedLoggerPeriodicFlush : public snort::AnalyzerCommand
 {
@@ -65,14 +118,53 @@ public:
     const char* stringify() override { return "BATCHED_LOGGER_PERIODIC_FLUSH"; }
 };
 
-void LogBuffer::append(FILE* file_handle, bool syslog_enabled, const char* msg, size_t len)
+void LogBuffer::append(FILE* out_fh, bool out_use_syslog, const char* msg, size_t len, LogType log_type)
 {
-    if (size + len >= LOG_BUFFER_THRESHOLD)
+    // empty-append would leave pending_buffers inc'd with no matching dec
+    if (len == 0)
+        return;
+    // other streams may be closed before the batch is written; see dev_notes.txt
+    assert(out_use_syslog or !out_fh or out_fh == stdout or out_fh == stderr);
+    // decided here: the writer thread can't see this thread's quiet-bypass flag
+    if (out_fh == stdout and (log_type & LOG_TYPE_QUIET_SUPPRESSIBLE)
+        and snort::SnortConfig::log_quiet())
+        return;
+
+    // a batch has one destination, and the tracer filter must not see other content
+    if (size > 0 and (out_fh != fh or out_use_syslog != use_syslog
+        or ((log_type ^ log_types) & PACKET_TRACER)))
         flush();
+
+    if (len >= LOG_BUFFER_THRESHOLD)
+    {
+        flush();
+        LogBatch batch;
+        batch.data.assign(msg, msg + len);
+        batch.size = len;
+        batch.fh = out_fh;
+        batch.use_syslog = out_use_syslog;
+        batch.log_types = log_type;
+        BatchedLogManager::push_batch(std::move(batch));
+        return;
+    }
+
+    if (len >= LOG_BUFFER_THRESHOLD - size)
+        flush();
+    // syslog content is flushed before returning, so it is never pending
+    if (size == 0 and !out_use_syslog)
+    {
+        BatchedLogManager::pending_buffers.fetch_add(1, std::memory_order_release);
+        counted = true;
+    }
     std::memcpy(buffer + size, msg, len);
     size += len;
-    fh = file_handle;
-    use_syslog = syslog_enabled;
+    this->fh = out_fh;
+    this->use_syslog = out_use_syslog;
+    this->log_types |= log_type;
+
+    // one syslog() record per log() call
+    if (out_use_syslog)
+        flush();
 }
 
 void LogBuffer::flush()
@@ -86,13 +178,40 @@ void LogBuffer::flush()
     batch.fh = fh;
     batch.use_syslog = use_syslog;
     batch.is_control_message = false;
+    batch.log_types = log_types;
     BatchedLogManager::push_batch(std::move(batch));
     size = 0;
+    log_types = LOG_TYPE_NONE;
     last_flush_time = std::chrono::steady_clock::now();
+    if (counted)
+    {
+        BatchedLogManager::pending_buffers.fetch_sub(1, std::memory_order_release);
+        counted = false;
+    }
 }
 
-void LogBuffer::send_control_message(const char* msg, size_t len)
+void LogBuffer::discard()
 {
+    if (size == 0)
+        return;
+    size = 0;
+    log_types = LOG_TYPE_NONE;
+    if (counted)
+    {
+        BatchedLogManager::pending_buffers.fetch_sub(1, std::memory_order_release);
+        counted = false;
+    }
+}
+
+LogBuffer::~LogBuffer()
+{
+    if (size > 0 and counted)
+        BatchedLogManager::pending_buffers.fetch_sub(1, std::memory_order_release);
+}
+
+void LogBuffer::send_control_message(const char* msg, size_t len, uint64_t gen)
+{
+    // control messages bypass pending_buffers — they go straight to the queue
     if (len > LOG_BUFFER_THRESHOLD)
         return;
 
@@ -102,12 +221,23 @@ void LogBuffer::send_control_message(const char* msg, size_t len)
     batch.fh = nullptr;
     batch.use_syslog = false;
     batch.is_control_message = true;
+    batch.filter_gen = gen;
     BatchedLogManager::push_batch(std::move(batch));
 }
 
-void BatchQueue::push(LogBatch&& batch)
+QueueSync::QueueSync()
 {
-    std::lock_guard<std::mutex> lock(mtx);
+    pthread_mutex_init(&mtx, nullptr);
+    pthread_cond_init(&cv, nullptr);
+    pthread_cond_init(&idle_cv, nullptr);
+}
+
+BatchQueue::BatchQueue() : buffer(LOG_QUEUE_SIZE), sync(std::make_unique<QueueSync>())
+{ }
+
+uint64_t BatchQueue::push(LogBatch&& batch)
+{
+    pthread_mutex_lock(&sync->mtx);
     size_t next_tail = tail + 1;
 
     if (next_tail >= LOG_QUEUE_SIZE)
@@ -120,35 +250,118 @@ void BatchQueue::push(LogBatch&& batch)
         overwrite_count++;
     }
 
+    uint64_t seq = ++pushed_seq;
+    batch.seq = seq;
     buffer[tail] = std::move(batch);
     tail = next_tail;
-    cv.notify_one();
+    pthread_cond_signal(&sync->cv);
+    pthread_mutex_unlock(&sync->mtx);
+    return seq;
 }
 
 bool BatchQueue::pop(LogBatch& batch)
 {
-    std::unique_lock<std::mutex> lock(mtx);
+    pthread_mutex_lock(&sync->mtx);
 
     if (head == tail)
+    {
+        pthread_mutex_unlock(&sync->mtx);
         return false;
+    }
 
     batch = std::move(buffer[head]);
+    // drop moved-from slot's residual capacity so ring footprint stays bounded
+    buffer[head] = LogBatch();
     head++;
     if (head >= LOG_QUEUE_SIZE)
         head = 0;
+
+    processing = true;
+    current_seq = batch.seq;
+    pthread_mutex_unlock(&sync->mtx);
     return true;
+}
+
+void BatchQueue::mark_processing_done()
+{
+    pthread_mutex_lock(&sync->mtx);
+    processing = false;
+    done_seq = current_seq;
+    pthread_cond_broadcast(&sync->idle_cv);
+    pthread_mutex_unlock(&sync->mtx);
 }
 
 void BatchQueue::wait()
 {
-    std::unique_lock<std::mutex> lock(mtx);
-    cv.wait(lock, [this] { return head != tail; });
+    pthread_mutex_lock(&sync->mtx);
+    while (head == tail)
+        pthread_cond_wait(&sync->cv, &sync->mtx);
+    pthread_mutex_unlock(&sync->mtx);
 }
 
 bool BatchQueue::empty() const
 {
-    std::lock_guard<std::mutex> lock(mtx);
-    return head == tail;
+    pthread_mutex_lock(&sync->mtx);
+    bool is_empty = (head == tail);
+    pthread_mutex_unlock(&sync->mtx);
+    return is_empty;
+}
+
+void BatchQueue::wait_until_idle()
+{
+    pthread_mutex_lock(&sync->mtx);
+    while ((head != tail) || processing)
+        pthread_cond_wait(&sync->idle_cv, &sync->mtx);
+    pthread_mutex_unlock(&sync->mtx);
+}
+
+uint64_t BatchQueue::last_pushed() const
+{
+    pthread_mutex_lock(&sync->mtx);
+    uint64_t seq = pushed_seq;
+    pthread_mutex_unlock(&sync->mtx);
+    return seq;
+}
+
+void BatchQueue::wait_for(uint64_t seq)
+{
+    // FIFO with one writer: done_seq passes an overwritten batch once a later one is written
+    pthread_mutex_lock(&sync->mtx);
+    while (done_seq < seq)
+        pthread_cond_wait(&sync->idle_cv, &sync->mtx);
+    pthread_mutex_unlock(&sync->mtx);
+}
+
+// see dev_notes.txt "fork() handling"
+void BatchQueue::prepare_for_fork()
+{
+    spare = std::make_unique<QueueSync>();
+    pthread_mutex_lock(&sync->mtx);
+    while (processing)
+        pthread_cond_wait(&sync->idle_cv, &sync->mtx);
+}
+
+void BatchQueue::parent_after_fork()
+{
+    pthread_mutex_unlock(&sync->mtx);
+    spare.reset();
+}
+
+void BatchQueue::reinit_for_fork()
+{
+    // kept, not freed: its mutex is still locked by the prepare handler
+    spare->inherited = std::move(sync);
+    sync = std::move(spare);
+
+    // single-threaded child; nothing else can observe these yet
+    // coverity[missing_lock]
+    processing = false;
+    // coverity[missing_lock]
+    head = 0;
+    // coverity[missing_lock]
+    tail = 0;
+    // coverity[missing_lock]
+    pushed_seq = current_seq = done_seq = 0;
 }
 
 struct FilterData
@@ -159,6 +372,7 @@ struct FilterData
     bool stop_trace = false;
     int max_matches = 1;
     uint64_t revision = 0;
+    uint64_t gen = 0;
 
     void clear()
     {
@@ -176,9 +390,10 @@ struct FilterData
 
 static FilterData s_filter;
 
-static void update_filter(const std::string& pattern_s)
+static void update_filter(const std::string& pattern_s, uint64_t gen)
 {
     s_filter.clear();
+    s_filter.gen = gen;
     if (pattern_s.empty())
         return;
 
@@ -252,11 +467,20 @@ static void update_filter(const std::string& pattern_s)
 
 void BatchedLogManager::set_filter(const std::string& pattern)
 {
-    LogBuffer::send_control_message(pattern.c_str(), pattern.size());
+    LogBuffer::send_control_message(pattern.c_str(), pattern.size(), ++filter_gen);
 }
 
 void BatchedLogManager::shutdown()
 {
+    // checked before !running, which is always false in a not-yet-restarted child
+    if (is_forked_child.load())
+    {
+        running = false;
+        if (!s_filter.filter.empty())
+            s_filter.clear();
+        return;
+    }
+
     if (!running)
         return;
 
@@ -266,58 +490,95 @@ void BatchedLogManager::shutdown()
     running = false;
     queue.push({});
 
-    if (writer_thread.joinable())
-        writer_thread.join();
+    if (writer_thread && writer_thread->joinable())
+        writer_thread->join();
+    writer_thread.reset();
+
+    // the writer is the only other user of s_filter
+    if (!s_filter.filter.empty())
+        s_filter.clear();
 
     if (BatchQueue::get_overwrite_count() > 0)
         fprintf(stderr, "BatchedLogManager Stats: Ring buffer overwrites = %lu\n",
             static_cast<unsigned long>(BatchQueue::get_overwrite_count()));
-
-    if (!s_filter.filter.empty())
-        s_filter.clear();
 }
 
-void BatchedLogManager::log(FILE* fh, bool use_syslog, const char* msg, size_t len)
-{
-    assert(snort::SnortConfig::get_conf()->use_log_buffered());
+// Only main and packet threads are reached by the periodic flush.
+static bool reached_by_periodic_flush()
+{ return snort::is_packet_thread() or snort::in_main_thread(); }
 
-    buffer.append(fh, use_syslog, msg, len);
+void BatchedLogManager::log(FILE* fh, bool use_syslog, const char* msg, size_t len, LogType log_type)
+{
+    buffer.append(fh, use_syslog, msg, len, log_type);
     auto now = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - buffer.last_flush_time);
 
-    if (buffer.size >= LOG_BUFFER_THRESHOLD || elapsed >= LOG_TIME_THRESHOLD)
+    if (elapsed >= LOG_TIME_THRESHOLD or !reached_by_periodic_flush())
         buffer.flush();
+
 #ifdef REG_TEST
-    flush_thread_buffers(); // Force flush for regression tests
+    // deterministic ordering for output-diffing tests
+    flush_and_wait();
 #endif
 }
 
-void BatchedLogManager::log(FILE* fh, bool use_syslog, const char* format, va_list& ap)
+void BatchedLogManager::log(FILE* fh, bool use_syslog, const char* format, va_list& ap, LogType log_type)
 {
-    assert(snort::SnortConfig::get_conf()->use_log_buffered());
-
     thread_local char temp[LOG_BYTE_LIMIT];
-    int len = vsnprintf(temp, sizeof(temp), format, ap);
+    va_list ap_copy;
+    va_copy(ap_copy, ap);
+    int len = vsnprintf(temp, sizeof(temp), format, ap_copy);
+    va_end(ap_copy);
 
-    assert(len <= LOG_BYTE_LIMIT);
-    len = std::min(len, LOG_BYTE_LIMIT);
+    if (len < 0)
+        len = 0;
 
-    buffer.append(fh, use_syslog, temp, len);
+    if (len >= LOG_BYTE_LIMIT)
+    {
+        std::vector<char> big(len + 1);
+        va_copy(ap_copy, ap);
+        vsnprintf(big.data(), big.size(), format, ap_copy);
+        va_end(ap_copy);
+        buffer.append(fh, use_syslog, big.data(), len, log_type);
+    }
+    else
+        buffer.append(fh, use_syslog, temp, len, log_type);
+
     auto now = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - buffer.last_flush_time);
 
-    if (buffer.size >= LOG_BUFFER_THRESHOLD || elapsed >= LOG_TIME_THRESHOLD)
+    if (elapsed >= LOG_TIME_THRESHOLD or !reached_by_periodic_flush())
         buffer.flush();
 
 #ifdef REG_TEST
-    flush_thread_buffers(); // Force flush for regression tests
+    flush_and_wait();
 #endif
-
 }
 
 static void s_batched_logger_flush_handler(void*)
 {
     BatchedLogManager::flush_thread_buffers();
+    BatchedLogManager::apply_pending_trace_limit();
+
+    // warn once, directly: queueing it could drop it in the same overflow
+    static std::atomic<bool> overwrite_warned(false);
+    if (BatchQueue::get_overwrite_count() > 0 and !overwrite_warned.exchange(true))
+    {
+        static const char msg[] = "BatchedLogManager: log queue overflowed; oldest entries were dropped\n";
+        if (snort::SnortConfig::log_syslog())
+            syslog(LOG_DAEMON | LOG_WARNING, "%s", msg);
+        else
+            fputs(msg, stderr);
+    }
+
+    // see dev_notes.txt "periodic flush"
+    static bool pending_last_tick = false;
+    bool pending_now = BatchedLogManager::has_pending_buffers();
+    bool stuck = pending_now and pending_last_tick;
+    pending_last_tick = pending_now;
+
+    if (!stuck)
+        return;
     main_broadcast_command(new BatchedLoggerPeriodicFlush());
 }
 
@@ -336,18 +597,64 @@ void BatchedLogManager::flush_thread_buffers()
     buffer.flush();
 }
 
+void BatchedLogManager::flush_and_wait()
+{
+    buffer.flush();
+    // everything queued before this call, from any thread, but nothing after
+    if (running and !is_forked_child.load())
+        queue.wait_for(queue.last_pushed());
+}
+
+void BatchedLogManager::set_trace_limit_handler(void (*handler)())
+{
+    trace_limit_handler = handler;
+}
+
+void BatchedLogManager::apply_pending_trace_limit()
+{
+    uint64_t gen = trace_limit_gen.exchange(0);
+    if (gen and gen == filter_gen.load() and trace_limit_handler)
+        trace_limit_handler();
+}
+
 void BatchedLogManager::push_batch(LogBatch&& batch)
 {
+    if (is_forked_child.load())
+    {
+        // single-threaded child before restart_after_fork(): no writer, drain inline
+        if (batch.is_control_message)
+            update_filter(std::string(batch.data.data(), batch.size), batch.filter_gen);
+        else
+            print_batch(batch);
+        return;
+    }
     queue.push(std::move(batch));
 }
 
-static bool is_packet_tracer_message(const char* data, size_t size)
+void BatchedLogManager::restart_after_fork()
 {
-        return memmem(data, size, "PktTracerDbg", 12) != nullptr;
+    if (running.load() or !is_forked_child.load())
+        return;
+
+    is_forked_child.store(false);
+    running.store(true);
+
+    snort::ThreadConfig* thread_config = snort::SnortConfig::get_conf()->thread_config;
+    thread_config->implement_named_thread_affinity("BatchedLoggerWriter");
+    writer_thread = std::make_unique<std::thread>(writer_thread_func);
+    SET_THREAD_NAME(writer_thread->native_handle(), "snort3.logger");
+    thread_config->implement_thread_affinity(STHREAD_TYPE_MAIN, snort::ThreadConfig::DEFAULT_THREAD_ID);
+
+    sched_param sch_params;
+    sch_params.sched_priority = 1;
+    pthread_setschedparam(writer_thread->native_handle(), SCHED_OTHER, &sch_params);
+
+    // the periodic handler was inherited through fork(); don't register it twice
 }
 
 void BatchedLogManager::print_batch(const LogBatch& batch)
 {
+    // only the writer (or the single-threaded post-fork child) gets here
     static bool stop_trace = false;
     static uint64_t revision = 0;
     static int match_count = 0;
@@ -359,11 +666,14 @@ void BatchedLogManager::print_batch(const LogBatch& batch)
         stop_trace = false;
         match_count = 0;
     }
-    if (stop_trace)
+
+    // the match limit only stops tracer output
+    bool is_tracer_batch = (batch.log_types & PACKET_TRACER) != 0;
+    if (stop_trace and is_tracer_batch)
         return;
-    
+
     // Only apply filters to PacketTracer content
-    if (!s_filter.filter.empty() && is_packet_tracer_message(batch.data.data(), batch.size))
+    if (!s_filter.filter.empty() && is_tracer_batch)
     {
         int rc = pcre2_match(
             s_filter.re, reinterpret_cast<PCRE2_SPTR>(batch.data.data()),
@@ -376,61 +686,64 @@ void BatchedLogManager::print_batch(const LogBatch& batch)
         {
             match_count++;
             if (match_count >= s_filter.max_matches)
+            {
                 stop_trace = true;
+                trace_limit_gen.store(s_filter.gen);
+            }
         }
 
         revision = s_filter.revision;
     }
 
-    if (!batch.use_syslog && batch.fh)
+    if (!batch.use_syslog and batch.fh)
     {
-        if ( snort::SnortConfig::log_quiet() and batch.fh == stdout )
-            return;
-
         fprintf(batch.fh, "%.*s", static_cast<int>(batch.size), batch.data.data());
-        fflush(batch.fh);
+        // a mid-line flush lets PTY readers (pexpect) race ahead of the line
+        if (batch.size > 0 and batch.data[batch.size - 1] == '\n')
+            fflush(batch.fh);
     }
     else
     {
-        const char* data = batch.data.data();
-        size_t len = batch.size;
-        const char* start = data;
-        const char* end = data + len;
-
-        while (start < end)
+        // one syslog record per batch keeps multi-line messages together
+        if (batch.size > 0)
         {
-            const char* line_end = start;
+            size_t msg_len = batch.size;
+            while (msg_len > 0 and batch.data[msg_len - 1] == '\n')
+                --msg_len;
 
-            while (line_end < end && *line_end != '\n')
-                ++line_end;
-
-            size_t line_len = line_end - start;
-
-            if (line_len > 0)
-                syslog(LOG_DAEMON | LOG_NOTICE, "%.*s", static_cast<int>(line_len), start);
-
-            start = line_end + 1;
+            if (msg_len > 0)
+            {
+                int priority = LOG_NOTICE;
+                int facility = LOG_DAEMON;
+                if (batch.log_types & (FATAL_ERROR | ERROR_MESSAGE))
+                {
+                    priority = LOG_ERR;
+                    facility = LOG_CONS | LOG_DAEMON;
+                }
+                else if (batch.log_types & WARNING_MESSAGE)
+                {
+                    priority = LOG_WARNING;
+                }
+                syslog(facility | priority, "%.*s", static_cast<int>(msg_len), batch.data.data());
+            }
         }
     }
-#ifdef SHELL
-    if (stop_trace && is_packet_tracer_message(batch.data.data(), batch.size))
-        if (!ControlMgmt::send_command_to_socket("packet_tracer.disable()\n"))
-            fprintf(stderr, "Batched_logger: Failed to send command to control socket\n");
-#endif
 }
 
 void BatchedLogManager::writer_thread_func()
 {
-    while (running || !queue.empty())
+    while (running or !queue.empty())
     {
         LogBatch batch;
 
         if (queue.pop(batch))
         {
             if (batch.is_control_message)
-                update_filter(std::string(batch.data.data(), batch.size));
+                update_filter(std::string(batch.data.data(), batch.size), batch.filter_gen);
             else
                 print_batch(batch);
+
+            queue.mark_processing_done();
         }
         else
             queue.wait();
@@ -442,12 +755,15 @@ void BatchedLogManager::init()
     if (running)
         return;
 
+    // daemonize() skips restart_after_fork() when buffering was off at fork time
+    is_forked_child.store(false);
+
     running = true;
 
     snort::ThreadConfig* thread_config = snort::SnortConfig::get_conf()->thread_config;
     thread_config->implement_named_thread_affinity("BatchedLoggerWriter");
-    writer_thread = std::thread(writer_thread_func);
-    SET_THREAD_NAME(writer_thread.native_handle(), "snort3.logger");
+    writer_thread = std::make_unique<std::thread>(writer_thread_func);
+    SET_THREAD_NAME(writer_thread->native_handle(), "snort3.logger");
     thread_config->implement_thread_affinity(STHREAD_TYPE_MAIN, snort::ThreadConfig::DEFAULT_THREAD_ID);
 
     static std::once_flag atexit_flag;
@@ -455,7 +771,7 @@ void BatchedLogManager::init()
 
     sched_param sch_params;
     sch_params.sched_priority = 1;
-    pthread_setschedparam(writer_thread.native_handle(), SCHED_OTHER, &sch_params);
+    pthread_setschedparam(writer_thread->native_handle(), SCHED_OTHER, &sch_params);
 
     start_periodic_flush();
 }

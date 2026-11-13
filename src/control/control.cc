@@ -24,6 +24,7 @@
 
 #include "control.h"
 
+#include "log/batched_logger.h"
 #include "log/messages.h"
 #include "main.h"
 #include "main/shell.h"
@@ -230,6 +231,32 @@ bool ControlConn::respond(const char* format, va_list& ap)
 {
     if (in_main_thread() && write_failed_main)
         return false;
+
+    if (local)
+    {
+        // local shell responses bypass quiet/syslog; write after already-queued output
+        BatchedLogger::BatchedLogManager::flush_and_wait();
+
+        if (vfprintf(stdout, format, ap) < 0)
+        {
+            const int err = errno;
+            if (in_main_thread())
+                write_failed_main = true;
+            ErrorMessage("ControlConn: vfprintf failed for local response: %s\n", get_error(err));
+            return false;
+        }
+
+        if (fflush(stdout))
+        {
+            const int err = errno;
+            if (in_main_thread())
+                write_failed_main = true;
+            ErrorMessage("ControlConn: fflush failed for local response: %s\n", get_error(err));
+            return false;
+        }
+        return true;
+    }
+
     char buf[STD_BUF];
     int response_len = vsnprintf(buf, sizeof(buf), format, ap);
 
@@ -241,34 +268,6 @@ bool ControlConn::respond(const char* format, va_list& ap)
     }
 
     buf[response_len] = '\0';
-
-    if (local)
-    {
-        // The stdio implementation takes stdout's per-FILE stream lock for each call,
-        // which is also used by product logging.  A raw write(fd, ...) bypasses that
-        // lock, so emit the complete local response with one fwrite() to serialize it
-        // with each log record.
-        if (fwrite(buf, 1, response_len, stdout) != static_cast<size_t>(response_len))
-        {
-            const int err = errno;
-            if (in_main_thread())
-                write_failed_main = true;
-            ErrorMessage("ControlConn: fwrite failed for local response: %s, buf: %s\n",
-                get_error(err), buf);
-            return false;
-        }
-
-        if (fflush(stdout))
-        {
-            const int err = errno;
-            if (in_main_thread())
-                write_failed_main = true;
-            ErrorMessage("ControlConn: fflush failed for local response: %s, buf: %s\n",
-                get_error(err), buf);
-            return false;
-        }
-        return true;
-    }
 
     int bytes_written = 0;
     while (bytes_written < response_len)

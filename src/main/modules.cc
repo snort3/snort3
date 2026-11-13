@@ -827,7 +827,7 @@ static const Parameter output_params[] =
     { "obfuscate", Parameter::PT_BOOL, nullptr, "false",
       "obfuscate the logged IP addresses (same as -O)" },
 
-    { "log_buffered", Parameter::PT_BOOL, nullptr, "false",
+    { "log_buffered", Parameter::PT_BOOL, nullptr, "true",
       "enable buffered logging for all output" },
 
 #ifdef REG_TEST
@@ -866,8 +866,11 @@ static int disable_log_buffered(lua_State*)
     SnortConfig* sc = const_cast<SnortConfig*>(SnortConfig::get_conf());
     if (sc->output_flags & OUTPUT_FLAG__LOG_BUFFERED)
     {
+        // the writer keeps running; drain so this line follows earlier output
+        BatchedLogger::BatchedLogManager::flush_and_wait();
+        // unbuffered tracer output skips the writer's match-limit check
+        BatchedLogger::BatchedLogManager::apply_pending_trace_limit();
         sc->output_flags &= ~OUTPUT_FLAG__LOG_BUFFERED;
-        BatchedLogger::BatchedLogManager::shutdown();
         LogMessage("Buffered logging disabled\n");
     }
     return 0;
@@ -943,7 +946,8 @@ bool OutputModule::set(const char*, Value& v, SnortConfig* sc)
     {
         if ( v.get_bool() )
             BatchedLogger::BatchedLogManager::init();
-        else
+        // on reload, packet threads still on the old config may be batching
+        else if ( !Snort::is_reloading() )
             BatchedLogger::BatchedLogManager::shutdown();
 
         v.update_mask(sc->output_flags, OUTPUT_FLAG__LOG_BUFFERED);

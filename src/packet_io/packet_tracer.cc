@@ -112,7 +112,7 @@ void PacketTracer::thread_term()
             else
             {
                 BatchedLogger::BatchedLogManager::log(s_pkt_trace->log_fh, SnortConfig::log_syslog(),
-                    s_pkt_trace->buffer, s_pkt_trace->buff_len);
+                    s_pkt_trace->buffer, s_pkt_trace->buff_len, BatchedLogger::PACKET_TRACER);
             }
         }
     }
@@ -158,7 +158,7 @@ void PacketTracer::dump(Packet* p)
             }
             else
                 BatchedLogger::BatchedLogManager::log(s_pkt_trace->log_fh, SnortConfig::log_syslog(),
-                    s_pkt_trace->buffer, s_pkt_trace->buff_len);
+                    s_pkt_trace->buffer, s_pkt_trace->buff_len, BatchedLogger::PACKET_TRACER);
         }
     }
 

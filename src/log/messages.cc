@@ -179,14 +179,16 @@ void ReloadError(const char* format, ...)
         FatalError("%s\n", buf);
 }
 
-static void WriteLogMessage(FILE* fh, bool prefer_fh, const char* format, va_list& ap)
+static void WriteLogMessage(FILE* fh, bool prefer_fh, const char* format, va_list& ap,
+    BatchedLogger::LogType log_type = BatchedLogger::LOG_MESSAGE)
 {
     const SnortConfig* sc = SnortConfig::get_conf();
-    
-    if ( sc && sc->use_log_buffered() )
+
+    // other streams (e.g. perf_monitor files) can be closed before a queued batch is written
+    if ( sc && sc->use_log_buffered() && !prefer_fh )
         {
-            bool syslog_option = ( prefer_fh or !SnortConfig::log_syslog() ) ? false : true;
-            BatchedLogger::BatchedLogManager::log(fh, syslog_option, format, ap);
+            bool syslog_option = SnortConfig::log_syslog();
+            BatchedLogger::BatchedLogManager::log(fh, syslog_option, format, ap, log_type);
         }
     else
         {
@@ -239,7 +241,15 @@ void LogMessage(FILE* fh, const char* format,...)
 // print a warning message to stderr or syslog
 void WarningMessage(const char* format, va_list& ap)
 {
-    if ( SnortConfig::log_syslog() )
+    const SnortConfig* sc = SnortConfig::get_conf();
+
+    if ( sc && sc->use_log_buffered() )
+    {
+        bool syslog_option = SnortConfig::log_syslog();
+        BatchedLogger::BatchedLogManager::log(stderr, syslog_option, format, ap,
+            BatchedLogger::WARNING_MESSAGE);
+    }
+    else if ( SnortConfig::log_syslog() )
     {
         char buf[STD_BUF+1];
         vsnprintf(buf, STD_BUF, format, ap);
@@ -265,7 +275,15 @@ void WarningMessage(const char* format, ...)
 // print an error message to stderr or syslog
 void ErrorMessage(const char* format, va_list& ap)
 {
-    if ( SnortConfig::log_syslog() )
+    const SnortConfig* sc = SnortConfig::get_conf();
+
+    if ( sc && sc->use_log_buffered() )
+    {
+        bool syslog_option = SnortConfig::log_syslog();
+        BatchedLogger::BatchedLogManager::log(stderr, syslog_option, format, ap,
+            BatchedLogger::ERROR_MESSAGE);
+    }
+    else if ( SnortConfig::log_syslog() )
     {
         char buf[STD_BUF+1];
         vsnprintf(buf, STD_BUF, format, ap);
@@ -312,6 +330,9 @@ void ErrorMessage(const char* format,...)
     va_end(ap);
 
     buf[STD_BUF] = '\0';
+
+    // queued output may explain this fatal error
+    BatchedLogger::BatchedLogManager::flush_and_wait();
 
     if ( SnortConfig::log_syslog() )
         syslog(LOG_CONS | LOG_DAEMON | LOG_ERR, "FATAL ERROR: %s", buf);

@@ -213,7 +213,10 @@ static int disable(lua_State* L)
 
 PacketTracerModule::PacketTracerModule() :
     Module(PACKET_TRACER_NAME, PACKET_TRACER_HELP, s_params)
-{}
+{
+    BatchedLogger::BatchedLogManager::set_trace_limit_handler(
+        []() { main_broadcast_command(new PacketTracerDebug(nullptr)); });
+}
 
 bool PacketTracerModule::set(const char *, Value &v, SnortConfig*)
 {

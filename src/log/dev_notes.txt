@@ -22,3 +22,85 @@ Text output logging facilities are located here:
 * text_log - provides a class like implementation (TextLog) for multiple
   instances of text-based log files.
 
+* batched_logger - provides an asynchronous, ordered logging facility used
+  when SnortConfig::use_log_buffered() is true.
+
+  Each packet (and main) thread writes into a thread-local LogBuffer that
+  accumulates up to LOG_BUFFER_THRESHOLD bytes (or LOG_TIME_THRESHOLD ms)
+  before flushing.  Flushed buffers become LogBatch entries on a single
+  ring-buffered BatchQueue, drained by a dedicated writer thread that
+  performs the actual fprintf()/syslog() calls.
+
+  Production calls to BatchedLogManager::log() return once the message is
+  appended to the calling thread's buffer; the writer thread drains it
+  asynchronously. REG_TEST builds additionally call flush_and_wait() after
+  every log() so output ordering is deterministic for PTY-based regression
+  tests; production does not pay that synchronization cost.
+
+  Only stdout and stderr are batched. Any other FILE* (e.g. perf_monitor's
+  text file) is written directly, since its owner may fclose() it before a
+  queued batch would be printed. A message larger than the thread buffer
+  is queued as a batch of its own rather than truncated.
+
+  flush_and_wait() is the ordering boundary used before direct writes
+  (FatalError(), local shell responses, disable_log_buffered()). It waits
+  until every batch queued before the call, from any thread, is written,
+  but not for batches queued afterwards, so it can't stall behind ongoing
+  packet-thread output. Batches carry a sequence number for this; an
+  overwritten batch counts as done once a later batch is written. It runs
+  whenever the writer is running, including after buffering was turned off
+  at runtime, since the writer may still be draining older batches. Output
+  another thread still holds in its own LogBuffer (not yet queued) is not
+  covered: collecting it would need an acknowledgement from every packet
+  thread, which broadcast commands don't provide. Such output is queued
+  within LOG_TIME_THRESHOLD of that thread's next log() call, or by the
+  periodic flush.
+
+  fork() handling: the queue's mutex and condvars live in a QueueSync that
+  can be swapped. The prepare handler allocates a fresh QueueSync, locks
+  the current mutex, waits for any batch the writer is mid-way through
+  printing, and fflush()es stdout/stderr so no buffered bytes are
+  duplicated into the child. The parent handler unlocks the mutex and frees
+  the spare. The child handler adopts the spare and stops using the
+  inherited objects, which may hold a lock or a waiter from a thread that
+  no longer exists (the mutex is always locked: the prepare handler took
+  it). The child keeps them chained to the new QueueSync rather than
+  freeing them; they are never re-initialized or destroyed, and the child
+  handler calls no pthread_*_init, malloc() or free(). The chain is freed
+  with the queue at process exit, when nothing uses it. The child handler
+  also drops the stale writer-thread handle and the forking thread's
+  unflushed bytes (the parent emits those).
+  In the daemon child, main/process.cc calls restart_after_fork() to start
+  a new writer; the periodic flush handler is inherited and is not
+  registered again. Until then the child prints inline.
+
+  The atfork handlers deliberately do NOT flockfile()/funlockfile() the
+  stdout/stderr FILE streams. The C library already resets each stream's
+  lock in the forked child (glibc _IO_list_resetlock; the BSD/OpenBSD libc
+  atfork handlers do the same), so an explicit funlockfile() in the child
+  underflows the freshly reset recursion counter to -1. Its owning futex is
+  then never released, the restarted writer thread ends up "owning" stdout
+  while parked in cond_wait, and the first cross-thread fprintf(stdout) in
+  the child (e.g. a daemon-mode packet-thread trace) deadlocks forever.
+
+  Runtime toggles: once started, the writer runs until process exit.
+  disable_log_buffered() and a reload to log_buffered=false only clear the
+  flag, so batches already queued or still buffered by threads on the old
+  config are written rather than dropped.
+
+  Periodic flush: a 250 ms main-thread tick flushes the main thread's
+  buffer and, if packet threads still hold unflushed output, broadcasts a
+  flush to them. A thread can legitimately hold output for up to
+  LOG_TIME_THRESHOLD between log() calls, so the broadcast is sent only
+  when output was pending on two consecutive ticks; this avoids a stream of
+  no-op broadcasts (and their trace lines). Threads the tick can't reach
+  (anything not main or packet) flush on every log() call. The tick also
+  issues the tracer disable once the stop-after-match limit is hit; doing
+  that from the writer thread deadlocks with packet threads waiting on it.
+  The pending disable records the filter generation that hit the limit and
+  is dropped if packet_tracer.enable() installed a newer filter meanwhile.
+
+  Output filtering: control messages carry a regex pattern and are routed
+  to update_filter() instead of being printed; the writer thread applies
+  the regex to PACKET_TRACER batches before fprintf().
+

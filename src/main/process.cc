@@ -75,6 +75,7 @@ extern "C" {
 #include <fstream>
 #include <iostream>
 
+#include "log/batched_logger.h"
 #include "log/messages.h"
 #include "helpers/markup.h"
 #include "helpers/ring.h"
@@ -608,6 +609,9 @@ void daemonize()
 
     if ( SnortConfig::log_quiet() or SnortConfig::log_syslog() )
         snuff_stdio();
+
+    if ( SnortConfig::get_conf()->use_log_buffered() )
+        BatchedLogger::BatchedLogManager::restart_after_fork();
 
     pid_t ppid = getppid();
 
