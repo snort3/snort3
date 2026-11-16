@@ -342,6 +342,7 @@ TEST(backtrace, signal_frame_registers_match_kernel_context)
 #else
     CHECK_EQUAL(0, sigaction(SIGSEGV, &action, &previous));
     const int result = raise(SIGSEGV);
+    // cppcheck-suppress unreachableCode
     const int restored = sigaction(SIGSEGV, &previous, nullptr);
 #endif
     CHECK_EQUAL(0, restored);

@@ -33,7 +33,7 @@ static CpuRegisters collect_signal_registers(const void* raw_context)
     const auto& context = *static_cast<const ucontext_t*>(raw_context);
     if (!context.uc_mcontext)
         return registers;
-    const auto& state = context.uc_mcontext->__ss;
+    [[maybe_unused]] const auto& state = context.uc_mcontext->__ss;
 #if defined(CPU_REGISTERS_DARWIN_X86_64)
     for (const auto& reg : cpu_registers_platform::signal_registers)
         registers.append({ state.*reg.member, static_cast<unsigned>(reg.id) });
