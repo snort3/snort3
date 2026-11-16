@@ -120,7 +120,8 @@ class RnaPnd
 {
 public:
 
-    RnaPnd(const bool en, const std::string& cp, RnaConfig* rc = nullptr);
+    RnaPnd(const bool en, const std::string& cp, RnaConfig* rc = nullptr,
+        const bool mac_prefix_en = true);
     ~RnaPnd();
 
     void analyze_appid_changes(const snort::DataEvent&);
@@ -185,6 +186,7 @@ private:
     DiscoveryFilter filter;
     RnaConfig* conf;
     time_t update_timeout;
+    bool mac_prefix_enabled;
 };
 
 HostCacheMac* get_host_cache_mac();

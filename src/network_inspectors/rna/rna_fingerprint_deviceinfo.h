@@ -21,6 +21,7 @@
 #ifndef RNA_FINGERPRINT_DEVICEINFO_H
 #define RNA_FINGERPRINT_DEVICEINFO_H
 
+#include <deque>
 #include <sstream>
 #include <unordered_map>
 
@@ -98,6 +99,12 @@ public:
     std::string cpe_postfix;
 };
 
+struct SO_PUBLIC OuiEntry
+{
+    std::string vendor;
+    std::vector<std::string> aliases;
+};
+
 class SO_PUBLIC DeviceInfoFpProcessor
 {
 public:
@@ -107,11 +114,19 @@ public:
     void push(const DeviceInfoRawFingerprint&);
     void get_rows(const char* service, std::vector<const DeviceInfoRowFingerprint*>& rows);
 
+    bool push_oui(const std::string& vendor, const std::vector<std::string>& aliases,
+        const std::vector<std::string>& oui_list);
+    const OuiEntry* lookup_oui(const uint8_t mac[3]) const;
+    bool has_oui_entries() const { return !oui_map.empty(); }
+
     bool has_pattern() const { return service_type_mpse != nullptr; }
 
 private:
     std::unordered_map<std::string, DeviceInfoProtoFingerprint> service_type_fps;
     snort::SearchTool* service_type_mpse = nullptr;
+
+    std::deque<OuiEntry> oui_entries;
+    std::unordered_map<uint32_t, const OuiEntry*> oui_map;
 };
 
 }
@@ -129,7 +144,8 @@ struct MatchedRowInfo
 class RnaDeviceDiscovery
 {
 public:
-    static void process(const snort::DeviceInfoEvent*, RnaLogger&, DiscoveryFilter&);
+    static void process(const snort::DeviceInfoEvent*, RnaLogger&, DiscoveryFilter&,
+        bool mac_prefix_enabled = true);
 };
 
 snort::DeviceInfoFpProcessor* get_deviceinfo_fp_processor();

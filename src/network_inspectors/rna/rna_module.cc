@@ -385,6 +385,47 @@ static const Parameter rna_fp_params[] =
     { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
 };
 
+static const Parameter deviceinfo_table_alias_params[] =
+{
+    { "alias", Parameter::PT_STRING, nullptr, nullptr,
+      "an alternate manufacturer string used by FP rows sharing this OUI block" },
+
+    { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
+};
+
+static const Parameter deviceinfo_table_oui_params[] =
+{
+    { "oui", Parameter::PT_STRING, nullptr, nullptr,
+      "6 hex character MAC OUI prefix, e.g. '000D4B'" },
+
+    { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
+};
+
+static const Parameter deviceinfo_table_oui_vendor_entry_params[] =
+{
+    { "vendor", Parameter::PT_STRING, nullptr, nullptr,
+      "canonical manufacturer string injected as the 'manufacturer' KV at MAC-tier match time" },
+
+    { "aliases", Parameter::PT_LIST, deviceinfo_table_alias_params, nullptr,
+      "alternate manufacturer strings that should not be flagged as a mismatch" },
+
+    { "oui_list", Parameter::PT_LIST, deviceinfo_table_oui_params, nullptr,
+      "MAC OUI prefixes mapped to this vendor" },
+
+    { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
+};
+
+static const Parameter deviceinfo_table_params[] =
+{
+    { "type", Parameter::PT_ENUM, "oui_vendor", "oui_vendor",
+      "deviceinfo auxiliary mapping table batch type; all entries share this type" },
+
+    { "entries", Parameter::PT_LIST, deviceinfo_table_oui_vendor_entry_params, nullptr,
+      "vendor to MAC OUI mapping entries for this type" },
+
+    { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
+};
+
 static const Parameter rna_params[] =
 {
     { "rna_conf_path", Parameter::PT_STRING, nullptr, nullptr,
@@ -395,6 +436,9 @@ static const Parameter rna_params[] =
 
     { "log_when_idle", Parameter::PT_BOOL, nullptr, "false",
       "enable host update logging when snort is idle" },
+
+    { "deviceinfo_mac_prefix", Parameter::PT_BOOL, nullptr, "true",
+      "enable or disable MAC OUI prefix to vendor lookup in device FP matching" },
 
     { "dump_file", Parameter::PT_STRING, nullptr, nullptr,
       "file name to dump RNA mac cache on shutdown; won't dump by default" },
@@ -413,6 +457,10 @@ static const Parameter rna_params[] =
 
     { "deviceinfo_fingerprints", Parameter::PT_LIST, rna_fp_params, nullptr,
       "list of deviceinfo fingerprints" },
+
+    { "deviceinfo_table", Parameter::PT_LIST, deviceinfo_table_params, nullptr,
+      "list of deviceinfo auxiliary mapping table entries (e.g. MAC OUI to vendor) for "
+      "deviceinfo fingerprint matching" },
 
     { nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr }
 };
@@ -437,6 +485,8 @@ static const PegInfo rna_pegs[] =
     { CountType::SUM, "smb", "count of new SMB events received" },
     { CountType::SUM, "netflow_record", "count of netflow record events received" },
     { CountType::SUM, "deviceinfo", "count of deviceinfo events received" },
+    { CountType::SUM, "mac_vendor_match", "count of deviceinfo events with a MAC vendor match" },
+    { CountType::SUM, "mac_vendor_mismatch", "count of deviceinfo events with a MAC vendor mismatch" },
     { CountType::SUM, "total_events_in_interval", "count of RNA events generated" },
     { CountType::SUM, "total_packets_in_interval", "count of packets processed" },
     { CountType::SUM, "total_bytes_in_interval", "count of bytes processed" },
@@ -525,6 +575,14 @@ bool RnaModule::begin(const char* fqn, int, SnortConfig*)
         if (!mod_conf->deviceinfo_processor)
             mod_conf->deviceinfo_processor = new DeviceInfoFpProcessor;
     }
+    else if (!strcmp(fqn, "rna.deviceinfo_table"))
+    {
+        deviceinfo_table_type.clear();
+        if (!mod_conf->deviceinfo_processor)
+            mod_conf->deviceinfo_processor = new DeviceInfoFpProcessor;
+    }
+    else if (!strcmp(fqn, "rna.deviceinfo_table.entries"))
+        deviceinfo_table_entry.clear();
 
     return true;
 }
@@ -544,6 +602,8 @@ bool RnaModule::set(const char* fqn, Value& v, SnortConfig*)
         mod_conf->enable_logger = v.get_bool();
     else if (v.is("log_when_idle"))
         mod_conf->log_when_idle = v.get_bool();
+    else if (v.is("deviceinfo_mac_prefix"))
+        mod_conf->deviceinfo_mac_prefix = v.get_bool();
     else if ( v.is("dump_file") )
     {
         if ( dump_file )
@@ -639,6 +699,25 @@ bool RnaModule::set(const char* fqn, Value& v, SnortConfig*)
         else
             return false;
     }
+    else if ( fqn and strstr(fqn, "rna.deviceinfo_table") )
+    {
+        if (v.is("type"))
+            deviceinfo_table_type = v.get_string();
+        else if (v.is("entries"))
+            return true;
+        else if (v.is("vendor"))
+            deviceinfo_table_entry.vendor = v.get_string();
+        else if (v.is("aliases"))
+            return true;
+        else if (v.is("oui_list"))
+            return true;
+        else if (v.is("alias"))
+            deviceinfo_table_entry.aliases.emplace_back(v.get_string());
+        else if (v.is("oui"))
+            deviceinfo_table_entry.oui_list.emplace_back(v.get_string());
+        else
+            return false;
+    }
     return true;
 }
 
@@ -692,6 +771,18 @@ bool RnaModule::end(const char* fqn, int index, SnortConfig* sc)
     else if ( index > 0 and mod_conf->deviceinfo_processor and !strcmp(fqn, "rna.deviceinfo_fingerprints") )
     {
         mod_conf->deviceinfo_processor->push(deviceinfo_fingerprint);
+    }
+    else if ( index > 0 and mod_conf->deviceinfo_processor and
+        !strcmp(fqn, "rna.deviceinfo_table.entries") )
+    {
+        if (deviceinfo_table_entry.vendor.empty())
+            WarningMessage("rna.deviceinfo_table: ignoring entry with no vendor\n");
+        else if (deviceinfo_table_entry.oui_list.empty())
+            WarningMessage("rna.deviceinfo_table: ignoring entry for vendor '%s' with no oui_list\n",
+                deviceinfo_table_entry.vendor.c_str());
+        else if (deviceinfo_table_type == "oui_vendor")
+            mod_conf->deviceinfo_processor->push_oui(deviceinfo_table_entry.vendor,
+                deviceinfo_table_entry.aliases, deviceinfo_table_entry.oui_list);
     }
 
     return true;
@@ -778,7 +869,11 @@ bool RnaModule::is_valid_fqn(const char* fqn)
     return !strcmp(fqn, RNA_NAME) or !strcmp(fqn, "rna.tcp_fingerprints") or
         !strcmp(fqn, "rna.ua_fingerprints") or !strcmp(fqn, "rna.ua_fingerprints.user_agent") or
         !strcmp(fqn, "rna.udp_fingerprints") or !strcmp(fqn, "rna.smb_fingerprints") or
-        !strcmp(fqn, "rna.deviceinfo_fingerprints");
+        !strcmp(fqn, "rna.deviceinfo_fingerprints") or
+        !strcmp(fqn, "rna.deviceinfo_table") or
+        !strcmp(fqn, "rna.deviceinfo_table.entries") or
+        !strcmp(fqn, "rna.deviceinfo_table.entries.aliases") or
+        !strcmp(fqn, "rna.deviceinfo_table.entries.oui_list");
 }
 
 
@@ -835,6 +930,120 @@ TEST_CASE("RNA module", "[rna_module]")
         CHECK(true == sc.track_on_syn());
 
         delete mod.get_config();
+    }
+
+    SECTION("deviceinfo_table oui_vendor entry")
+    {
+        RnaModule mod;
+
+        CHECK(true == mod.begin("rna", 0, nullptr));
+        CHECK(true == mod.begin("rna.deviceinfo_table", 0, nullptr));
+
+        Value type("oui_vendor");
+        type.set(Parameter::find(deviceinfo_table_params, "type"));
+        CHECK(true == mod.set("rna.deviceinfo_table", type, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries", 0, nullptr));
+
+        Value vendor("Google, Inc.");
+        vendor.set(Parameter::find(deviceinfo_table_oui_vendor_entry_params, "vendor"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries", vendor, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries.aliases", 0, nullptr));
+        Value alias1("Chromecast");
+        alias1.set(Parameter::find(deviceinfo_table_alias_params, "alias"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.aliases", alias1, nullptr));
+        Value alias2("Google Home Mini");
+        alias2.set(Parameter::find(deviceinfo_table_alias_params, "alias"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.aliases", alias2, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries.oui_list", 0, nullptr));
+        Value oui1("001A11");
+        oui1.set(Parameter::find(deviceinfo_table_oui_params, "oui"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.oui_list", oui1, nullptr));
+        Value oui2("00F620");
+        oui2.set(Parameter::find(deviceinfo_table_oui_params, "oui"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.oui_list", oui2, nullptr));
+
+        CHECK(true == mod.end("rna.deviceinfo_table.entries", 1, nullptr));
+        CHECK(true == mod.end("rna.deviceinfo_table", 1, nullptr));
+
+        RnaModuleConfig* rc = mod.get_config();
+        CHECK(rc != nullptr);
+        CHECK(rc->deviceinfo_processor != nullptr);
+        CHECK(true == rc->deviceinfo_processor->has_oui_entries());
+
+        delete rc->deviceinfo_processor;
+        delete rc;
+    }
+
+    SECTION("deviceinfo_table entry with unrecognized type is skipped")
+    {
+        RnaModule mod;
+
+        CHECK(true == mod.begin("rna", 0, nullptr));
+        CHECK(true == mod.begin("rna.deviceinfo_table", 0, nullptr));
+
+        Value type("some_future_type");
+        type.set(Parameter::find(deviceinfo_table_params, "type"));
+        CHECK(true == mod.set("rna.deviceinfo_table", type, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries", 0, nullptr));
+
+        Value vendor("Google, Inc.");
+        vendor.set(Parameter::find(deviceinfo_table_oui_vendor_entry_params, "vendor"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries", vendor, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries.oui_list", 0, nullptr));
+        Value oui1("001A11");
+        oui1.set(Parameter::find(deviceinfo_table_oui_params, "oui"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.oui_list", oui1, nullptr));
+
+        CHECK(true == mod.end("rna.deviceinfo_table.entries", 1, nullptr));
+        CHECK(true == mod.end("rna.deviceinfo_table", 1, nullptr));
+
+        RnaModuleConfig* rc = mod.get_config();
+        CHECK(rc != nullptr);
+        CHECK(rc->deviceinfo_processor != nullptr);
+        CHECK(false == rc->deviceinfo_processor->has_oui_entries());
+
+        delete rc->deviceinfo_processor;
+        delete rc;
+    }
+
+    SECTION("deviceinfo_table entry with empty vendor or empty oui_list is skipped")
+    {
+        RnaModule mod;
+
+        CHECK(true == mod.begin("rna", 0, nullptr));
+        CHECK(true == mod.begin("rna.deviceinfo_table", 0, nullptr));
+
+        Value type("oui_vendor");
+        type.set(Parameter::find(deviceinfo_table_params, "type"));
+        CHECK(true == mod.set("rna.deviceinfo_table", type, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries", 0, nullptr));
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries.oui_list", 0, nullptr));
+        Value oui1("001A11");
+        oui1.set(Parameter::find(deviceinfo_table_oui_params, "oui"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries.oui_list", oui1, nullptr));
+        CHECK(true == mod.end("rna.deviceinfo_table.entries", 1, nullptr));
+
+        CHECK(true == mod.begin("rna.deviceinfo_table.entries", 0, nullptr));
+        Value vendor("Google");
+        vendor.set(Parameter::find(deviceinfo_table_oui_vendor_entry_params, "vendor"));
+        CHECK(true == mod.set("rna.deviceinfo_table.entries", vendor, nullptr));
+        CHECK(true == mod.end("rna.deviceinfo_table.entries", 2, nullptr));
+
+        CHECK(true == mod.end("rna.deviceinfo_table", 1, nullptr));
+
+        RnaModuleConfig* rc = mod.get_config();
+        CHECK(rc != nullptr);
+        CHECK(rc->deviceinfo_processor != nullptr);
+        CHECK(false == rc->deviceinfo_processor->has_oui_entries());
+
+        delete rc->deviceinfo_processor;
+        delete rc;
     }
 }
 

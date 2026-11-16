@@ -37,6 +37,7 @@ struct RnaModuleConfig
     std::string rna_conf_path;
     bool enable_logger = true;
     bool log_when_idle = false;
+    bool deviceinfo_mac_prefix = true;
     snort::TcpFpProcessor* tcp_processor = nullptr;
     snort::UaFpProcessor* ua_processor = nullptr;
     snort::UdpFpProcessor* udp_processor = nullptr;

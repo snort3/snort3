@@ -3836,7 +3836,6 @@ LuaServiceDetector::LuaServiceDetector(AppIdDiscovery* sdm, const std::string& d
     handler->register_detector(name, this, proto);
 }
 
-
 LuaServiceObject::LuaServiceObject(AppIdDiscovery* sdm, const std::string& detector_name,
     const std::string& log_name, bool is_custom, IpProtocol protocol, lua_State* L,
     OdpContext& odp_ctxt) : LuaObject(odp_ctxt)

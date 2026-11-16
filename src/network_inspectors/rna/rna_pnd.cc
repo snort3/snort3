@@ -89,8 +89,9 @@ HostCacheIp::Data RnaPnd::find_or_create_host_tracker(const SfIp& ip, bool& new_
     return ht;
 }
 
-RnaPnd::RnaPnd(const bool en, const std::string& cp, RnaConfig* rc) :
-    logger(RnaLogger(en)), filter(DiscoveryFilter(cp)), conf(rc), update_timeout(rc ? rc->update_timeout : 0)
+RnaPnd::RnaPnd(const bool en, const std::string& cp, RnaConfig* rc, const bool mac_prefix_en) :
+    logger(RnaLogger(en)), filter(DiscoveryFilter(cp)), conf(rc), update_timeout(rc ? rc->update_timeout : 0),
+    mac_prefix_enabled(mac_prefix_en)
 { }
 
 RnaPnd::~RnaPnd() = default;
@@ -1128,10 +1129,10 @@ int RnaPnd::discover_host_types_icmpv6_ndp(RnaTracker& ht, const Packet* p, uint
     return 1;
 }
 
-void RnaPnd::analyze_deviceinfo(DataEvent& event) 
+void RnaPnd::analyze_deviceinfo(DataEvent& event)
 {
     const DeviceInfoEvent* deviceinfo_event = static_cast<const DeviceInfoEvent*>(&event);
-    RnaDeviceDiscovery::process(deviceinfo_event, logger, filter);
+    RnaDeviceDiscovery::process(deviceinfo_event, logger, filter, mac_prefix_enabled);
 }
 
 #ifdef UNIT_TEST

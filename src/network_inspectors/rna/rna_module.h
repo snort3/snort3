@@ -57,6 +57,8 @@ struct RnaStats
     PegCount smb;
     PegCount netflow_record;
     PegCount deviceinfo;
+    PegCount mac_vendor_match;
+    PegCount mac_vendor_mismatch;
     PegCount total_events_in_interval;
     PegCount total_packets_in_interval;
     PegCount total_bytes_in_interval;
@@ -65,6 +67,20 @@ struct RnaStats
 extern THREAD_LOCAL RnaStats rna_stats;
 extern THREAD_LOCAL snort::ProfileStats rna_perf_stats;
 extern THREAD_LOCAL const snort::Trace* rna_trace;
+
+struct DeviceInfoTableEntry
+{
+    std::string vendor;
+    std::vector<std::string> aliases;
+    std::vector<std::string> oui_list;
+
+    void clear()
+    {
+        vendor.clear();
+        aliases.clear();
+        oui_list.clear();
+    }
+};
 
 
 // A tuner for initializing fingerprint processors during reload
@@ -122,6 +138,8 @@ private:
 
     RawFingerprint fingerprint;
     snort::DeviceInfoRawFingerprint deviceinfo_fingerprint;
+    std::string deviceinfo_table_type;
+    DeviceInfoTableEntry deviceinfo_table_entry;
 
     static bool is_valid_fqn(const char* fqn);
     void dump();

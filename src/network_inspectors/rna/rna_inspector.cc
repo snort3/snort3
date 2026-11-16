@@ -75,7 +75,8 @@ RnaInspector::RnaInspector(RnaModule* mod)
     mod_conf = mod->get_config();
     load_rna_conf();
     if ( mod_conf )
-        pnd = new RnaPnd(mod_conf->enable_logger, mod_conf->rna_conf_path, rna_conf);
+        pnd = new RnaPnd(mod_conf->enable_logger, mod_conf->rna_conf_path, rna_conf,
+            mod_conf->deviceinfo_mac_prefix);
     else
         pnd = new RnaPnd(false, "", rna_conf);
 }
@@ -129,7 +130,13 @@ bool RnaInspector::configure(SnortConfig*)
         mod_conf->ua_processor->make_mpse();
 
     if ( mod_conf->deviceinfo_processor )
+    {
         mod_conf->deviceinfo_processor->make_mpse();
+        if ( mod_conf->deviceinfo_processor->has_oui_entries() and
+            !mod_conf->deviceinfo_processor->has_pattern() )
+            WarningMessage("rna.deviceinfo_table: configured with no deviceinfo_fingerprints; "
+                "MAC OUI vendor mappings will have no effect\n");
+    }
 
     return true;
 }
@@ -157,6 +164,7 @@ void RnaInspector::show(const SnortConfig*) const
         ConfigLogger::log_value("rna_conf_path", mod_conf->rna_conf_path.c_str());
         ConfigLogger::log_flag("enable_logger", mod_conf->enable_logger);
         ConfigLogger::log_flag("log_when_idle", mod_conf->log_when_idle);
+        ConfigLogger::log_flag("deviceinfo_mac_prefix", mod_conf->deviceinfo_mac_prefix);
     }
 
     if ( rna_conf )

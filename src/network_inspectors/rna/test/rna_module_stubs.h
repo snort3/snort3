@@ -64,7 +64,11 @@ void UaFpProcessor::push(RawFingerprint const&) { }
 
 void UdpFpProcessor::push(RawFingerprint const&) { }
 
+DeviceInfoFpProcessor::~DeviceInfoFpProcessor() = default;
 void DeviceInfoFpProcessor::push(const DeviceInfoRawFingerprint& raw_fp) { }
+bool DeviceInfoFpProcessor::push_oui(const std::string&, const std::vector<std::string>&,
+    const std::vector<std::string>&) { return true; }
+const OuiEntry* DeviceInfoFpProcessor::lookup_oui(const uint8_t[3]) const { return nullptr; }
 
 SmbFingerprint::SmbFingerprint(const RawFingerprint&) { }
 bool SmbFingerprint::operator==(const SmbFingerprint&) const { return true; }
