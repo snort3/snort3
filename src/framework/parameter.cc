@@ -551,6 +551,31 @@ static bool valid_str_list(Value& v, const char* r)
     return true;
 }
 
+// cppcheck-suppress constParameterCallback
+// cppcheck-suppress constParameterReference
+static bool valid_list_count(Value& v, const char* r)
+{
+    if (v.get_type() != Value::VT_STR)
+        return false;
+
+    string pl = v.get_string();
+    vector<string> list;
+
+    split(pl, list);
+    auto list_len = list.size();
+
+    if (!r)
+        return list_len > 0;
+
+    // supports "#" and "#:#" range formats
+    const char* col = strchr(r, ':');
+    if (!col)
+        return list_len == strtoul(r, nullptr, 10);
+
+    return list_len >= strtoul(r, nullptr, 10)
+        and list_len <= strtoul(col + 1, nullptr, 10);
+}
+
 //--------------------------------------------------------------------------
 // Parameter methods
 //--------------------------------------------------------------------------
@@ -614,6 +639,9 @@ bool Parameter::validate(Value& v) const
     case PT_STR_LIST:
         return valid_str_list(v, (const char*)range);
 
+    case PT_LIST_COUNT:
+        return valid_list_count(v, (const char*)range);
+
     default:
         break;
     }
@@ -627,7 +655,7 @@ static const char* const pt2str[Parameter::PT_MAX] =
     "string", "select", "multi", "enum",
     "mac", "ip4", "addr",
     "bit_list", "int_list", "addr_list", "implied",
-    "str_list", "dynamics"
+    "str_list", "dynamics", "list_count"
 };
 
 const char* Parameter::get_type() const
@@ -964,6 +992,12 @@ string_tests[] =
     { true, valid_str_list, "/tmp/file_path1 /tmp/file_path2", "100" },
     { false, valid_str_list, "green", "4" },
     { false, valid_str_list, "/file_path3", "1" },
+
+    { true, valid_list_count, "item1 item2", nullptr },
+    { false, valid_list_count, "  ", nullptr },
+    { true, valid_list_count, "/tmp/file_path1 /tmp/file_path2", "2" },
+    { false, valid_list_count, "/tmp/file_path1 /tmp/file_path1", "3" },
+    { true, valid_list_count, "/tmp/file_path1 /tmp/file_path2", "2:4" },
 
     { false, nullptr, nullptr, nullptr }
 // __STRDUMP_ENABLE__

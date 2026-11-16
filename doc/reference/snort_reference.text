@@ -3116,7 +3116,7 @@ Instance Type: multiton
 
 Configuration:
 
-  * string cip.embedded_cip_path = false: check embedded CIP path
+  * string cip.embedded_cip_path: check embedded CIP path, format: '<class_id> <service_id>'
   * int cip.unconnected_timeout = 300: unconnected timeout in seconds
     { 0:360 }
   * int cip.max_cip_connections = 100: max cip connections { 1:10000

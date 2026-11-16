@@ -25,9 +25,13 @@
 #include "cip_module.h"
 
 #include <cassert>
+#include <cerrno>
+#include <cstdint>
+#include <cstdlib>
 
 #include "cip.h"
 #include "cip_parsing.h"
+#include "log/messages.h"
 
 using namespace snort;
 using namespace std;
@@ -40,8 +44,8 @@ using namespace std;
 
 static const Parameter c_params[] =
 {
-    { "embedded_cip_path", Parameter::PT_STRING, nullptr, "false",
-      "check embedded CIP path" },
+    { "embedded_cip_path", Parameter::PT_LIST_COUNT, "2", nullptr,
+      "check embedded CIP path, format: \'<class_id> <service_id>\'" },
     { "unconnected_timeout", Parameter::PT_INT, "0:360", "300",
       "unconnected timeout in seconds" },
     { "max_cip_connections", Parameter::PT_INT, "1:10000", "100",
@@ -145,18 +149,34 @@ bool CipModule::begin(const char*, int, SnortConfig*)
 
 bool CipModule::end(const char*, int, SnortConfig*)
 {
-    Value v(embedded_path.c_str());
-    std::string tok;
-    v.set_first_token();
-
-    if ( v.get_next_token(tok) )
+    if (conf->embedded_cip_enabled)
     {
-        conf->embedded_cip_class_id = static_cast<uint32_t>(::strtol(tok.c_str(), nullptr, 0));
-    }
+        Value v(embedded_path.c_str());
+        std::string tok;
+        v.set_first_token();
 
-    if (v.get_next_token(tok) )
-    {
-        conf->embedded_cip_service_id = static_cast<uint8_t>(::strtol(tok.c_str(), nullptr, 0));
+        if (!v.get_next_token(tok))
+        {
+            ParseError("Invalid cip embedded_path - couldn't extract first token");
+            return false;
+        }
+        char* next = nullptr;
+        errno = 0;
+        auto first_num = strtoll(tok.c_str(), &next, 0);
+        if (first_num < 0 or *next or errno == ERANGE or first_num > UINT32_MAX)
+            return false;
+        conf->embedded_cip_class_id = static_cast<uint32_t>(first_num);
+
+        if (!v.get_next_token(tok))
+        {
+            ParseError("Invalid cip embedded_path - couldn't extract second token");
+            return false;
+        }
+        errno = 0;
+        auto second_num = strtoll(tok.c_str(), &next, 0);
+        if (second_num < 0 or *next or errno == ERANGE or second_num > UINT8_MAX)
+            return false;
+        conf->embedded_cip_service_id = static_cast<uint8_t>(second_num);
     }
 
     return true;

@@ -63,6 +63,7 @@ struct SO_PUBLIC Parameter
         PT_IMPLIED,    // rule option args w/o values eg relative
         PT_STR_LIST,   // string that contains strings
         PT_DYNAMICS,   // multiple from range which is RangeQuery*
+        PT_LIST_COUNT, // multiple items separeted by whitespaces
         PT_MAX
     };
     const char* name;
