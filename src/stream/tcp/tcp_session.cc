@@ -1145,7 +1145,7 @@ void TcpSession::init_tcp_packet_analysis(TcpSegmentDescriptor& tsd)
 // When both sides negotiated window scaling, repair snd_wnd on both sides.
 //
 // Safety guards (any failure -> no repair):
-//   - only fires once: server.iss is 0 until init_on_late_synack() sets it
+//   - server ISS not yet set by a SYN-ACK, midstream pickup, or an earlier repair
 //   - no server-to-client data has already been queued
 //   - SYN-ACK must ack exactly client ISS+1 (acks the SYN)
 //   - client ACK seq == client ISS+1 (the 3WHS ACK, not a keepalive)
@@ -1154,7 +1154,7 @@ void TcpSession::init_tcp_packet_analysis(TcpSegmentDescriptor& tsd)
 // handshake finalization advances rcv_nxt past the SYN payload.
 void TcpSession::handle_late_synack(TcpSegmentDescriptor& tsd)
 {
-    if ( server.get_iss() ) 
+    if ( server.is_iss_set() )
         return;
 
     if ( client.seglist.data_was_queued() )

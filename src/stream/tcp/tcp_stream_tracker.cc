@@ -287,6 +287,7 @@ void TcpStreamTracker::init_tcp_state(TcpSession* s)
     rcv_wnd = 0;
     snd_wnd = 0;
     rcv_nxt = r_win_base = iss = irs = 0;
+    iss_set = false;
     ts_last = ts_last_packet = 0;
     small_seg_count = 0;
     wscale = 0;
@@ -556,7 +557,7 @@ void TcpStreamTracker::init_on_syn_sent(TcpSegmentDescriptor& tsd)
     if ( tsd.get_tcph()->are_flags_set(TH_CWR | TH_ECE) )
         tsd.get_flow()->set_session_flags(SSNFLAG_ECN_CLIENT_QUERY);
 
-    iss = tsd.get_seq();
+    set_iss(tsd.get_seq());
     snd_una = iss;
     snd_nxt = tsd.get_end_seq();
     set_rcv_wnd(tsd.get_wnd());
@@ -594,7 +595,7 @@ void TcpStreamTracker::init_on_synack_sent(TcpSegmentDescriptor& tsd)
     if (tsd.get_tcph()->are_flags_set(TH_CWR | TH_ECE))
         tsd.get_flow()->set_session_flags(SSNFLAG_ECN_SERVER_REPLY);
 
-    iss = tsd.get_seq();
+    set_iss(tsd.get_seq());
     irs = tsd.get_ack() - 1;
     snd_wl1 = irs;
     snd_wl2 = 0;
@@ -621,7 +622,7 @@ void TcpStreamTracker::init_on_synack_sent(TcpSegmentDescriptor& tsd)
 
 void TcpStreamTracker::init_on_synack_recv(const TcpSegmentDescriptor& tsd)
 {
-    iss = tsd.get_ack() - 1;
+    set_iss(tsd.get_ack() - 1);
     irs = tsd.get_seq();
     snd_wl1 = irs;
     snd_wl2 = tsd.get_ack();
@@ -642,7 +643,7 @@ void TcpStreamTracker::init_on_synack_recv(const TcpSegmentDescriptor& tsd)
 
 void TcpStreamTracker::init_on_data_seg_sent(TcpSegmentDescriptor& tsd)
 {
-    iss = tsd.get_seq() - 1;
+    set_iss(tsd.get_seq() - 1);
     irs = tsd.get_ack() - 1;
     snd_wl1 = irs;
     snd_wl2 = 0;
@@ -667,7 +668,7 @@ void TcpStreamTracker::init_on_data_seg_sent(TcpSegmentDescriptor& tsd)
 
 void TcpStreamTracker::init_on_data_seg_recv(const TcpSegmentDescriptor& tsd)
 {
-    iss = tsd.get_ack() - 1;
+    set_iss(tsd.get_ack() - 1);
     irs = tsd.get_seq() - 1;
     snd_wl1 = tsd.get_seq();
     snd_wl2 = tsd.get_ack();
@@ -687,7 +688,7 @@ void TcpStreamTracker::init_on_data_seg_recv(const TcpSegmentDescriptor& tsd)
 
 void TcpStreamTracker::init_on_late_synack(TcpSegmentDescriptor& tsd)
 {
-    iss = tsd.get_seq();
+    set_iss(tsd.get_seq());
     snd_nxt = tsd.get_end_seq();
     assert(!SEQ_LT(snd_nxt, snd_una));
 
@@ -709,7 +710,7 @@ void TcpStreamTracker::init_on_late_synack(TcpSegmentDescriptor& tsd)
 
 void TcpStreamTracker::finish_server_init(TcpSegmentDescriptor& tsd)
 {
-    iss = tsd.get_seq();
+    set_iss(tsd.get_seq());
     snd_una = tsd.get_seq();
     snd_nxt = tsd.get_end_seq();
 

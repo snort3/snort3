@@ -202,7 +202,13 @@ public:
     { return iss; }
 
     void set_iss(uint32_t value)
-    { iss = value; }
+    {
+        iss = value;
+        iss_set = true;
+    }
+
+    bool is_iss_set() const
+    { return iss_set; }
 
     uint32_t get_fin_final_seq() const
     { return fin_final_seq + fin_seq_adjust; }
@@ -378,6 +384,7 @@ private:
     uint16_t tf_flags = 0;
     uint8_t mac_addr[6] = { };
     uint8_t tcp_options_len = 0;
+    bool iss_set = false;       // ISS 0 is a valid ISN
     FlushPolicy flush_policy = STREAM_FLPOLICY_IGNORE;
     bool mac_addr_valid = false;
     bool fin_seq_set = false;  // FIXIT-M should be obviated by tcp state
