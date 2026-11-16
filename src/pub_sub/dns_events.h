@@ -71,6 +71,10 @@ public:
     void get_dns_data(IPFqdnCacheItem& ip_fqdn_cache_item);
     bool empty() const;
     void clear_data();
+    size_t container_mem_usage() const;
+
+    const std::vector<DnsResponseFqdn>& get_fqdns() const
+    { return dns_fqdns; }
 
     const Packet* get_packet() const override
     { return packet; }

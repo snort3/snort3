@@ -99,6 +99,7 @@ FlowDataStore::~FlowDataStore() = default;
 FlowData* FlowDataStore::get(unsigned) const { return stored_flow_data; }
 void FlowDataStore::set(FlowData* fd) { stored_flow_data = fd; }
 
+Flow::Flow() = default;
 Flow::~Flow() = default;
 void FlowStash::reset() { }
 
@@ -367,6 +368,25 @@ TEST(rpc_chunk_append, fills_tail_node_before_allocating_another)
 
     CHECK_EQUAL(2, count_chunk_nodes(&session));
     CHECK_EQUAL(NODE_SIZE + 1, session.body_buffered);
+}
+
+TEST(rpc_chunk_append, accounts_allocated_nodes_and_payloads)
+{
+    Flow flow;
+    const size_t baseline = flow.get_mem_usage();
+    session.owner_flow = &flow;
+    const uint8_t byte = 0x01;
+
+    CHECK(RpcChunkAppend(&session, &byte, 1) == RPC_STATUS__SUCCESS);
+    CHECK_EQUAL(baseline + sizeof(RpcChunkNode) + NODE_SIZE, flow.get_mem_usage());
+
+    for (unsigned i = 1; i <= NODE_SIZE; ++i)
+        CHECK(RpcChunkAppend(&session, &byte, 1) == RPC_STATUS__SUCCESS);
+    CHECK_EQUAL(baseline + 2 * (sizeof(RpcChunkNode) + NODE_SIZE),
+        flow.get_mem_usage());
+
+    RpcChunksClear(&session);
+    CHECK_EQUAL(baseline, flow.get_mem_usage());
 }
 
 TEST_GROUP(rpc_stateful_post_loop)

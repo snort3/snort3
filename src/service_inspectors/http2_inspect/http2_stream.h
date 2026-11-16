@@ -36,6 +36,8 @@ class Http2Stream
 {
 public:
     Http2Stream(uint32_t stream_id, Http2FlowData* session_data_);
+    Http2Stream(const Http2Stream&) = delete;
+    Http2Stream& operator=(const Http2Stream&) = delete;
     ~Http2Stream();
     uint32_t get_stream_id() const { return stream_id; }
     void eval_frame(const uint8_t* header_buffer, uint32_t header_len, const uint8_t* data_buffer,
@@ -75,6 +77,8 @@ private:
     Http2Enums::StreamState state[2] =
         { Http2Enums::STREAM_EXPECT_HEADERS, Http2Enums::STREAM_EXPECT_HEADERS };
     bool discard[2] = { false, false };
+
+    void delete_hi_flow_data();
 };
 
 #endif

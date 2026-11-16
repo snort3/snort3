@@ -31,6 +31,7 @@
 
 #include <cinttypes>
 #include "detection/detection_engine.h"
+#include "flow/flow.h"
 #include "log/messages.h"
 #include "main/snort_config.h"
 #include "main/thread.h"
@@ -192,6 +193,20 @@ FileFlows::restore_current_file_context_no_delete(const CurrentContextSlot& save
     current_file_id = saved.id;
 }
 
+// Contexts in main_context, partially_processed_contexts and the deferred slot
+// are owned by this flow: charged when adopted, released when deleted
+static void charge_context(Flow* flow)
+{
+    if (flow)
+        flow->add_mem(sizeof(FileContext));
+}
+
+static void release_context(Flow* flow)
+{
+    if (flow)
+        flow->sub_mem(sizeof(FileContext));
+}
+
 FileContext* FileFlows::get_current_file_context()
 {
     if (current_file_id)
@@ -249,10 +264,14 @@ FileContext* FileFlows::find_main_file_context(FilePosition pos, FileDirection d
         if ((pos == SNORT_FILE_MIDDLE)or (pos == SNORT_FILE_END))
             return context;
         else
+        {
+            release_context(flow);
             delete context;
+        }
     }
 
     context = new FileContext;
+    charge_context(flow);
     main_context = context;
     context->check_policy(flow, dir, file_policy);
 
@@ -304,6 +323,7 @@ FileContext* FileFlows::get_file_context(
             {
                 context = private_copy;
                 is_new_context = false;
+                charge_context(flow);
                 partially_processed_contexts[multi_file_processing_id] = context;
                 context->set_cache_dup();
                 context->set_limit_excluded();
@@ -332,6 +352,7 @@ FileContext* FileFlows::get_file_context(
         else
         {
             context = new FileContext;
+            charge_context(flow);
             is_new_context = true;
             partially_processed_contexts[multi_file_processing_id] = context;
             FILE_DEBUG(file_trace, DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL, GET_CURRENT_PACKET,
@@ -356,6 +377,7 @@ void FileFlows::retire_victim(FileContext* victim)
     if (deferred_delete_context == victim)
         deferred_delete_context = nullptr;
 
+    release_context(flow);
     delete victim;
 }
 
@@ -483,6 +505,8 @@ bool FileFlows::file_process(Packet* p, uint64_t file_id, const uint8_t* file_da
     FILE_DEBUG(file_trace , DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL, p,
        "calling context process data_size %d, offset %" PRIu64 ", position %d\n",
         data_size, offset, position);
+    // the context may be processed from another flow's packets (SMB2 multichannel)
+    context->init_segments(flow);
     continue_processing = context->process(p, file_data, data_size, offset, file_policy, position);
     if (context->processing_complete)
         remove_processed_file_context(multi_file_processing_id);
@@ -602,6 +626,8 @@ struct FFTestAccessor
     static uint64_t& current_file_id(FileFlows& ff) { return ff.current_file_id; }
     static FileContext*& deferred(FileFlows& ff) { return ff.deferred_delete_context; }
     static FileContext*& main_context(FileFlows& ff) { return ff.main_context; }
+    static FileContext* find_main(FileFlows& ff, FilePosition pos)
+    { return ff.find_main_file_context(pos, FILE_DOWNLOAD); }
 };
 } // namespace snort
 
@@ -770,6 +796,25 @@ TEST_CASE ("swap/restore does not engage deferred-delete",
     delete temp;
     // dtor will drain `armed` via the deferred slot.
     delete ff;
+}
+
+TEST_CASE ("flow-owned contexts are charged to the flow", "[file_flows][mem]")
+{
+    Flow flow;
+    const size_t baseline = flow.get_mem_usage();
+
+    auto* ff = new FileFlows(&flow);
+    ff->set_file_policy(new FilePolicyBase);
+
+    FFTestAccessor::find_main(*ff, SNORT_FILE_START);
+    CHECK(flow.get_mem_usage() == baseline + sizeof(FileContext));
+
+    // a new file start replaces the main context
+    FFTestAccessor::find_main(*ff, SNORT_FILE_START);
+    CHECK(flow.get_mem_usage() == baseline + sizeof(FileContext));
+
+    delete ff;
+    CHECK(flow.get_mem_usage() == baseline);
 }
 
 #endif // UNIT_TEST

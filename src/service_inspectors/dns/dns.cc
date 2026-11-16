@@ -41,6 +41,10 @@
 #include "dns_payload_event_handler.h"
 #include "dns_splitter.h"
 
+#ifdef UNIT_TEST
+#include "catch/snort_catch.h"
+#endif
+
 using namespace snort;
 
 #define MAX_UDP_PAYLOAD 0x1FFF
@@ -78,13 +82,43 @@ DnsFlowData::DnsFlowData() : FlowData(inspector_id)
 
 DnsFlowData::~DnsFlowData()
 {
+    if (owner_flow)
+        owner_flow->sub_mem(accounted_dynamic);
     assert(dnsstats.concurrent_sessions > 0);
     dnsstats.concurrent_sessions--;
+}
+
+void DnsFlowData::sync_mem()
+{
+    if (!owner_flow)
+        return;
+
+    const size_t now = session.dynamic_mem_usage();
+    if (now > accounted_dynamic)
+        owner_flow->add_mem(now - accounted_dynamic);
+    else if (accounted_dynamic > now)
+        owner_flow->sub_mem(accounted_dynamic - now);
+    accounted_dynamic = now;
 }
 
 unsigned DnsUdpFlowData::inspector_id = 0;
 
 DnsUdpFlowData::DnsUdpFlowData() : FlowData(inspector_id) {}
+
+// Approximates a red-black tree node: color, three links, and the value, with padding
+struct DnsTransIdNode
+{
+    int color;
+    void* links[3];
+    uint16_t value;
+};
+static constexpr size_t DNS_TRANS_ID_NODE_MEM = sizeof(DnsTransIdNode);
+
+DnsUdpFlowData::~DnsUdpFlowData()
+{
+    if (owner_flow)
+        owner_flow->sub_mem(trans_ids.size() * DNS_TRANS_ID_NODE_MEM);
+}
 
 bool DNSData::publish_response() const
 {
@@ -94,6 +128,45 @@ bool DNSData::publish_response() const
 bool DNSData::has_events() const
 {
     return !dns_events.empty();
+}
+
+size_t DNSData::buffer_mem_usage() const
+{
+    const size_t inline_string_capacity = std::string().capacity();
+    auto string_heap = [inline_string_capacity](const std::string& value)
+    { return value.capacity() > inline_string_capacity ? value.capacity() + 1 : 0; };
+
+    return data.capacity() * sizeof(decltype(data)::value_type) +
+        answer_tabs.capacity() * sizeof(decltype(answer_tabs)::value_type) +
+        auth_tabs.capacity() * sizeof(decltype(auth_tabs)::value_type) +
+        addl_tabs.capacity() * sizeof(decltype(addl_tabs)::value_type) +
+        string_heap(curr_txt.dns_name) + string_heap(resp_query) +
+        dns_events.container_mem_usage();
+}
+
+static size_t snapshot_mem_usage(const DNSData* snapshot, const DNSData*& prev)
+{
+    if (!snapshot or snapshot == prev)
+        return 0;
+    prev = snapshot;
+    return sizeof(DNSData) + snapshot->buffer_mem_usage();
+}
+
+// Each fqdn event holds a copy of the session. Repeats of a copy are adjacent and
+// cur_fqdn_event may share the last one, so each copy is counted once. A copy's own fqdn
+// list only references earlier copies, so it is not walked, except after clear_data(),
+// when those earlier copies are still held through cur_fqdn_event until it is replaced.
+size_t DNSData::dynamic_mem_usage() const
+{
+    const DNSData* cur = cur_fqdn_event.get_snapshot();
+    const auto& fqdns = (dns_events.get_fqdns().empty() and cur) ?
+        cur->dns_events.get_fqdns() : dns_events.get_fqdns();
+
+    size_t bytes = buffer_mem_usage();
+    const DNSData* prev = nullptr;
+    for (const auto& fqdn : fqdns)
+        bytes += snapshot_mem_usage(fqdn.get_snapshot(), prev);
+    return bytes + snapshot_mem_usage(cur, prev);
 }
 
 static DNSData* SetNewDNSData(Packet* p, bool udp)
@@ -689,7 +762,9 @@ static void add_to_udp_flow(Packet* p, uint16_t trans_id)
         udp_flow_data = new DnsUdpFlowData();
         p->flow->set_flow_data(udp_flow_data);
     }
-    udp_flow_data->trans_ids.emplace(trans_id);
+    const auto inserted = udp_flow_data->trans_ids.emplace(trans_id);
+    if (inserted.second)
+        p->flow->add_mem(DNS_TRANS_ID_NODE_MEM);
 }
 
 // Remove DNS transaction ID from the UDP packet's flow data object
@@ -699,7 +774,8 @@ static void rm_from_udp_flow(Packet* p, uint16_t trans_id, bool is_payload)
     bool should_close = true;
     if (udp_flow_data)
     {
-        udp_flow_data->trans_ids.erase(trans_id);
+        if (udp_flow_data->trans_ids.erase(trans_id))
+            p->flow->sub_mem(DNS_TRANS_ID_NODE_MEM);
         should_close = udp_flow_data->trans_ids.empty();
     }
     if (should_close && !is_payload)
@@ -1333,10 +1409,18 @@ void Dns::eval(Packet* p)
     // precondition - what we registered for
     assert((p->is_udp() and p->dsize and p->data) or p->has_tcp_data() or p->has_udp_quic_data());
     assert(p->flow);
+
     if (p->has_udp_quic_data()) // DNS over QUIC follows DNS over TCP
         snort_dns(p, false, true);
     else
         snort_dns(p, p->is_udp());
+
+    // DNS over UDP parses into a per-packet DNSData, so only TCP and QUIC retain memory
+    if (!p->is_udp() or p->has_udp_quic_data())
+    {
+        if (auto fd = static_cast<DnsFlowData*>(p->flow->get_flow_data(DnsFlowData::inspector_id)))
+            fd->sync_mem();
+    }
 }
 
 bool Dns::configure(snort::SnortConfig*)
@@ -1420,4 +1504,70 @@ const BaseApi* sin_dns[] =
     &dns_api.base,
     nullptr
 };
+#endif
+
+#ifdef UNIT_TEST
+
+static size_t snapshot_cost(const DnsResponseFqdn& event)
+{ return sizeof(DNSData) + event.get_snapshot()->buffer_mem_usage(); }
+
+TEST_CASE("dns counts each retained snapshot once", "[dns]")
+{
+    DNSData s;
+    s.data.resize(100);
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage());
+
+    s.cur_fqdn_event = DnsResponseFqdn(s.data.data(), 0, &s);
+    const DnsResponseFqdn a = s.cur_fqdn_event;
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage() + snapshot_cost(a));
+
+    // list copies share cur_fqdn_event's snapshot
+    s.dns_events.add_fqdn(s.cur_fqdn_event, 0);
+    s.dns_events.add_fqdn(s.cur_fqdn_event, 0);
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage() + snapshot_cost(a));
+
+    s.cur_fqdn_event = DnsResponseFqdn(s.data.data(), 0, &s);
+    const DnsResponseFqdn b = s.cur_fqdn_event;
+    s.dns_events.add_fqdn(s.cur_fqdn_event, 0);
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage() + snapshot_cost(a) + snapshot_cost(b));
+
+    // after clear_data() a is still held through b's copied list
+    s.dns_events.clear_data();
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage() + snapshot_cost(a) + snapshot_cost(b));
+
+    s.cur_fqdn_event = DnsResponseFqdn();
+    CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage());
+}
+
+TEST_CASE("dns sync_mem tracks retained memory on the flow", "[dns]")
+{
+    if (!DnsFlowData::inspector_id)
+        DnsFlowData::init();
+
+    Flow flow;
+    const size_t baseline = flow.get_mem_usage();
+
+    DnsFlowData* fd = new DnsFlowData;
+    flow.set_flow_data(fd);
+    const size_t fd_size = fd->size_of();
+    // attaching may also allocate the flow data array, which the flow keeps
+    const size_t attached = flow.get_mem_usage();
+    CHECK(attached >= baseline + fd_size);
+
+    DNSData& s = fd->session;
+    s.data.resize(100);
+    s.cur_fqdn_event = DnsResponseFqdn(s.data.data(), 0, &s);
+    s.dns_events.add_fqdn(s.cur_fqdn_event, 0);
+    fd->sync_mem();
+    CHECK(flow.get_mem_usage() == attached + s.dynamic_mem_usage());
+
+    s.dns_events.clear_data();
+    s.cur_fqdn_event = DnsResponseFqdn();
+    fd->sync_mem();
+    CHECK(flow.get_mem_usage() == attached + s.dynamic_mem_usage());
+
+    flow.free_flow_data();
+    CHECK(flow.get_mem_usage() == baseline);
+}
+
 #endif

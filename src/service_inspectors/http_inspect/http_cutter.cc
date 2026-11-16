@@ -343,7 +343,7 @@ HttpBodyCutter::DecompressOutput HttpBodyCutter::decompress(const uint8_t* src, 
     auto& dst_size = session_data->partial_buffer_length[source_id];
 
     if ( dst == nullptr )
-        dst = new uint8_t[MAX_OCTETS];
+        dst = session_data->new_buf(session_data->partial_buffer_size[source_id], MAX_OCTETS);
 
     const bool at_start = (octets_seen + session_data->partial_raw_bytes[source_id]) == 0 and dst_size == 0;
 

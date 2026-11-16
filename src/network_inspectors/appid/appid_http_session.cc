@@ -50,6 +50,14 @@ AppIdHttpSession::~AppIdHttpSession()
         delete tun_dest;
 }
 
+size_t AppIdHttpSession::metadata_mem_usage() const
+{
+    size_t bytes = 0;
+    for (const auto* field : meta_data)
+        bytes += string_mem_usage(field);
+    return bytes;
+}
+
 void AppIdHttpSession::free_chp_matches(ChpMatchDescriptor& cmd, unsigned match_count)
 {
     for (unsigned i = 0; i <= match_count; i++)
@@ -759,12 +767,19 @@ void AppIdHttpSession::update_url(AppidChangeBits& change_bits)
     const std::string* uri = meta_data[REQ_URI_FID];
     if (host and uri)
     {
+        const size_t before = string_mem_usage(meta_data[MISC_URL_FID]);
         if (meta_data[MISC_URL_FID])
             delete meta_data[MISC_URL_FID];
         if (asd.get_session_flags(APPID_SESSION_DECRYPTED))
             meta_data[MISC_URL_FID] = new std::string(std::string("https://") + *host + *uri);
         else
             meta_data[MISC_URL_FID] = new std::string(std::string("http://") + *host + *uri);
+        // the old url is freed first, so only the difference is ever live
+        const size_t after = string_mem_usage(meta_data[MISC_URL_FID]);
+        if (after > before)
+            asd.flow->add_mem(after - before);
+        else if (before > after)
+            asd.flow->sub_mem(before - after);
         change_bits.set(APPID_URL_BIT);
         scan_flags |= SCAN_HTTP_HOST_URL_FLAG;
     }
@@ -777,6 +792,9 @@ void AppIdHttpSession::reset_ptype_scan_counts()
 
 void AppIdHttpSession::clear_all_fields()
 {
+    const size_t bytes = metadata_mem_usage();
+    if (bytes && asd.flow)
+        asd.flow->sub_mem(bytes);
     for ( int i = 0; i < NUM_METADATA_FIELDS; i++)
     {
         delete meta_data[i];
@@ -801,8 +819,13 @@ void AppIdHttpSession::set_field(HttpFieldIds id, const std::string* str,
 {
     if (str and !str->empty())
     {
+        const size_t before = string_mem_usage(meta_data[id]);
         delete meta_data[id];
         meta_data[id] = str;
+        // the caller's str coexisted with the old field, so count it before releasing the old
+        asd.flow->add_mem(string_mem_usage(meta_data[id]));
+        if (before)
+            asd.flow->sub_mem(before);
         set_http_change_bits(change_bits, id);
         set_scan_flags(id);
 
@@ -821,8 +844,15 @@ void AppIdHttpSession::set_field(HttpFieldIds id, const uint8_t* str, int32_t le
         if (len > HTTP_FIELD_LEN_LIMIT)
             len = HTTP_FIELD_LEN_LIMIT;
 
+        const size_t before = string_mem_usage(meta_data[id]);
         delete meta_data[id];
         meta_data[id] = new std::string((const char*)str, len);
+        // the old field is freed first, so only the difference is ever live
+        const size_t after = string_mem_usage(meta_data[id]);
+        if (after > before)
+            asd.flow->add_mem(after - before);
+        else if (before > after)
+            asd.flow->sub_mem(before - after);
         set_http_change_bits(change_bits, id);
         set_scan_flags(id);
 
@@ -836,6 +866,7 @@ void AppIdHttpSession::set_req_body_field(HttpFieldIds id, const uint8_t* str, i
 {
     if (str and len)
     {
+        const size_t before = string_mem_usage(meta_data[id]);
         if (rcvd_full_req_body)
         {
             delete meta_data[id];
@@ -852,6 +883,11 @@ void AppIdHttpSession::set_req_body_field(HttpFieldIds id, const uint8_t* str, i
             const_cast<std::string*>(meta_data[id])->append((const char*)str,
                 (size_t)len > remaining ? remaining : len);
         }
+        const size_t after = string_mem_usage(meta_data[id]);
+        if (after > before)
+            asd.flow->add_mem(after - before);
+        else if (before > after)
+            asd.flow->sub_mem(before - after);
         set_http_change_bits(change_bits, id);
         set_scan_flags(id);
 

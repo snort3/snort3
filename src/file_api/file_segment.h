@@ -49,7 +49,7 @@ public:
 class FileSegments
 {
 public:
-    FileSegments(snort::FileContext*);
+    FileSegments(snort::FileContext*, snort::Flow*);
     ~FileSegments();
 
     void clear();
@@ -64,10 +64,13 @@ private:
     FileSegment* tail = nullptr;
     uint64_t current_offset;
     snort::FileContext* context = nullptr;
+    // queued pieces are charged to the flow that owns the context
+    snort::Flow* const flow;
 
     void add(snort::Packet*, const uint8_t* file_data, int64_t data_size, uint64_t offset);
     void insert_segment(snort::Packet*, const uint8_t* file_data, int64_t data_size,
         uint64_t offset, bool find_left, FileSegment** left);
+    void free_segment(FileSegment*);
     FilePosition get_file_position(uint64_t data_size, uint64_t file_size);
     int process_one(snort::Packet*, const uint8_t* file_data, int data_size, snort::FilePolicyBase*,
         FilePosition position=SNORT_FILE_POSITION_UNKNOWN);

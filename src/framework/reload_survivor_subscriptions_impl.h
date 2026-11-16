@@ -141,6 +141,8 @@ public:
     explicit SurvivorFlowData(Inspector* pin);
     ~SurvivorFlowData() override;
 
+    FLOW_DATA_SIZE_OF(SurvivorFlowData)
+
     // idempotent: adding an already-held pin is a no-op
     void add_pin(Inspector* pin);
 

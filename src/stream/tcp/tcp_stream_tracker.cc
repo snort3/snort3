@@ -392,6 +392,7 @@ void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
     if ( reassembler and flush_policy == reassembler->get_flush_policy() )
     {
         reassembler->init(!client_tracker, splitter);
+        sync_helper_mem();
         return;
     }
 
@@ -423,6 +424,35 @@ void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
         reassembler = new TcpReassemblerIds(*this, seglist);
         reassembler->init(!client_tracker, splitter);
     }
+    sync_helper_mem();
+}
+
+// The first reassembler is created before the session is known, so reconcile a
+// running total rather than charging each allocation.
+void TcpStreamTracker::sync_helper_mem()
+{
+    Flow* flow = session ? session->flow : nullptr;
+    if ( !flow )
+        return;
+
+    size_t now = seglist.tos ? sizeof(TcpOverlapState) : 0;
+    if ( reassembler )
+        now += reassembler->mem_size();
+    if ( oaitw_reassembler )
+        now += oaitw_reassembler->mem_size();
+
+    if ( now > helper_mem )
+        flow->add_mem(now - helper_mem);
+    else if ( helper_mem > now )
+        flow->sub_mem(helper_mem - now);
+    helper_mem = now;
+}
+
+void TcpStreamTracker::release_helper_mem()
+{
+    if ( helper_mem and session and session->flow )
+        session->flow->sub_mem(helper_mem);
+    helper_mem = 0;
 }
 
 void TcpStreamTracker::set_splitter(StreamSplitter* ss)

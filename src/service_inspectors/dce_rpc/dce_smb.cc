@@ -367,6 +367,20 @@ void Dce2SmbInspector::eval(Packet* p)
         return;
     }
 
+    // eval can replace the flow data (SMB1 -> SMB2 upgrade), so reconcile
+    // whichever instance is attached on the way out
+    struct FlowMemSync
+    {
+        Flow* const flow;
+        ~FlowMemSync()
+        {
+            auto* fd = static_cast<Dce2SmbFlowData*>(
+                flow->get_flow_data(Dce2SmbFlowData::inspector_id));
+            if (fd)
+                fd->sync_mem();
+        }
+    } flow_mem_sync { p->flow };
+
     reset_using_rpkt();
 
     Dce2SmbFlowData* smb_flowdata = static_cast<Dce2SmbFlowData*>(p->flow->get_flow_data(Dce2SmbFlowData::inspector_id));

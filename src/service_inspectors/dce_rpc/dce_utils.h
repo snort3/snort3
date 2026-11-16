@@ -113,6 +113,9 @@ struct DCE2_Buffer
     uint32_t max_size;   // 0 = uncapped; else clamp geometric growth to this
 };
 
+inline size_t DCE2_BufferMemUsage(const DCE2_Buffer* buf)
+{ return buf ? sizeof(DCE2_Buffer) + buf->size : 0; }
+
 /********************************************************************
  * Inline function prototypes
  ********************************************************************/

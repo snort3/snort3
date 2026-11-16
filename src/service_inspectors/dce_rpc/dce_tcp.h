@@ -103,6 +103,8 @@ public:
     Dce2TcpFlowData();
     ~Dce2TcpFlowData() override;
 
+    void sync_mem();
+
     static void init()
     { inspector_id = snort::FlowData::create_flow_data_id(); }
 
@@ -110,6 +112,9 @@ public:
     static unsigned inspector_id;
     DCE2_TcpSsnData dce2_tcp_session = {};
     DCE2_TcpFlowState state = DCE2_TCP_FLOW__COMMON;
+
+private:
+    size_t accounted_co_seg_bytes = 0;
 };
 
 class Dce2Tcp : public snort::Inspector

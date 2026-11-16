@@ -49,11 +49,16 @@ void FlowStash::reset()
     // Items from the stash are accounted for and dropped here. The vector's
     // bucket capacity is intentionally retained: free_flow_data() runs
     // on the flow-reuse path (Flow::restart) too, so keeping the
-    // capacity avoids re-allocation. The bucket array itself is not tracked.
+    // capacity avoids re-allocation. The bucket array is charged only while
+    // the stash holds items.
+    if (container.empty())
+        return;
+
     for (const auto& up : container)
         if (up)
             owner_flow->sub_mem(item_mem_usage(*up));
 
+    owner_flow->sub_mem(container.capacity() * sizeof(unique_ptr<StashItem>));
     container.clear();
 }
 
@@ -126,6 +131,7 @@ bool FlowStash::get(const string& key, T& val, StashItemType type) const
 template<typename T>
 void FlowStash::internal_store(const string& key, T& val)
 {
+    const size_t charged = container.empty() ? 0 : container.capacity();
     if (container.size() == container.capacity())
         container.reserve(container.size() + FLOW_STASH_INCREMENTS);
     StashItem* new_item = new StashItem(key, val);
@@ -145,7 +151,8 @@ void FlowStash::internal_store(const string& key, T& val)
         else
             container.emplace(lower, new_item);
     }
-    owner_flow->add_mem(item_mem_usage(*new_item));
+    owner_flow->add_mem(item_mem_usage(*new_item) +
+        (container.capacity() - charged) * sizeof(unique_ptr<StashItem>));
 }
 
 #define STASH_AUX_IP "aux_ip"

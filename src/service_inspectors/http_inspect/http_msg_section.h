@@ -41,7 +41,7 @@
 class HttpMsgSection
 {
 public:
-    virtual ~HttpMsgSection() = default;
+    virtual ~HttpMsgSection() { if (tracked_mem) flow->sub_mem(tracked_mem); }
     virtual snort::PduSection get_inspection_section() const
         { return snort::PS_NONE; }
     virtual bool detection_required() const = 0;
@@ -124,6 +124,7 @@ protected:
     HttpEnums::MethodId method_id;
     const bool tcp_close;
     bool cleared = false;
+    uint32_t tracked_mem = 0;
 
     // Pointers to related message sections in the same transaction
     HttpMsgRequest* request = nullptr;
@@ -136,8 +137,18 @@ protected:
     void add_infraction(int infraction);
     void create_event(int sid);
     void update_depth() const;
-    static const Field& classic_normalize(const Field& raw, Field& norm,
+    const Field& classic_normalize(const Field& raw, Field& norm,
         bool do_path, const HttpParaList::UriParam& uri_param);
+
+    // Charges the flow for buffers this section owns; the destructor releases them
+    void track_mem(size_t bytes)
+    {
+        if (flow)
+        {
+            flow->add_mem(bytes);
+            tracked_mem += bytes;
+        }
+    }
 #ifdef REG_TEST
     void print_section_title(FILE* output, const char* title) const;
     void print_section_wrapup(FILE* output) const;

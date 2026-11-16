@@ -385,38 +385,32 @@ DCE2_Ret DCE2_SmbValidateTransactionFields(
     return DCE2_RET__SUCCESS;
 }
 
+// Buffers only grow, so charge the growth whether or not the add succeeded
+static DCE2_Ret DCE2_SmbBufferTransaction(const DCE2_SmbTransactionTracker* ttracker,
+    DCE2_Buffer*& buf, uint32_t total, const uint8_t* ptr, uint16_t cnt, uint16_t disp)
+{
+    const size_t before = DCE2_BufferMemUsage(buf);
+
+    /* Buf size should be the total count we need */
+    if (buf == nullptr)
+        buf = DCE2_BufferNew(total, 0);
+
+    const DCE2_Ret ret = DCE2_BufferAddData(buf, ptr, cnt, disp, DCE2_BUFFER_MIN_ADD_FLAG__IGNORE);
+
+    if (ttracker->mem_owner)
+        *ttracker->mem_owner += DCE2_BufferMemUsage(buf) - before;
+
+    return ret;
+}
+
 DCE2_Ret DCE2_SmbBufferTransactionData(DCE2_SmbTransactionTracker* ttracker,
     const uint8_t* data_ptr, uint16_t dcnt, uint16_t ddisp)
 {
-    if (ttracker->dbuf == nullptr)
-    {
-        /* Buf size should be the total data count we need */
-        ttracker->dbuf = DCE2_BufferNew(ttracker->tdcnt, 0);
-    }
-
-    if (DCE2_BufferAddData(ttracker->dbuf, data_ptr, dcnt, ddisp,
-        DCE2_BUFFER_MIN_ADD_FLAG__IGNORE) != DCE2_RET__SUCCESS)
-    {
-        return DCE2_RET__ERROR;
-    }
-
-    return DCE2_RET__SUCCESS;
+    return DCE2_SmbBufferTransaction(ttracker, ttracker->dbuf, ttracker->tdcnt, data_ptr, dcnt, ddisp);
 }
 
 DCE2_Ret DCE2_SmbBufferTransactionParameters(DCE2_SmbTransactionTracker* ttracker,
     const uint8_t* param_ptr, uint16_t pcnt, uint16_t pdisp)
 {
-    if (ttracker->pbuf == nullptr)
-    {
-        /* Buf size should be the total data count we need */
-        ttracker->pbuf = DCE2_BufferNew(ttracker->tpcnt, 0);
-    }
-
-    if (DCE2_BufferAddData(ttracker->pbuf, param_ptr, pcnt, pdisp,
-        DCE2_BUFFER_MIN_ADD_FLAG__IGNORE) != DCE2_RET__SUCCESS)
-    {
-        return DCE2_RET__ERROR;
-    }
-
-    return DCE2_RET__SUCCESS;
+    return DCE2_SmbBufferTransaction(ttracker, ttracker->pbuf, ttracker->tpcnt, param_ptr, pcnt, pdisp);
 }

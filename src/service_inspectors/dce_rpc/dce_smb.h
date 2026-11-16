@@ -361,6 +361,8 @@ struct DCE2_SmbFileTracker
 
     bool is_ipc;
     bool is_smb2;
+    // -> DCE2_SmbSsnData::tracker_extra_bytes; set by DCE2_SmbInitFileTracker()
+    size_t* extra_owner;
     char* file_name;
     uint16_t file_name_size;
     // Encoding selected when DCE2_SmbGetFileName allocated file_name.
@@ -419,6 +421,21 @@ struct DCE2_SmbFileTracker
 #define ff_sequential_only    tracker.file.sequential_only
 };
 
+inline void DCE2_SmbChargeTracker(const DCE2_SmbFileTracker* ftracker, size_t bytes)
+{
+    if (ftracker->extra_owner)
+        *ftracker->extra_owner += bytes;
+}
+
+inline void DCE2_SmbReleaseTracker(const DCE2_SmbFileTracker* ftracker, size_t bytes)
+{
+    if (ftracker->extra_owner)
+    {
+        assert(bytes <= *ftracker->extra_owner);
+        *ftracker->extra_owner -= (bytes <= *ftracker->extra_owner) ? bytes : *ftracker->extra_owner;
+    }
+}
+
 struct Smb2Request
 {
     uint64_t message_id;   /* identifies a message uniquely on connection */
@@ -443,7 +460,21 @@ struct DCE2_SmbTransactionTracker
     DCE2_Buffer* pbuf;
     // For Transaction2/Query File Information
     uint16_t info_level;
+    // -> DCE2_SmbSsnData::tracker_extra_bytes; set by DCE2_SmbNewRequestTracker()
+    size_t* mem_owner;
 };
+
+inline void DCE2_SmbFreeTransBuffer(const DCE2_SmbTransactionTracker* ttracker, DCE2_Buffer*& buf)
+{
+    if (ttracker->mem_owner)
+    {
+        const size_t bytes = DCE2_BufferMemUsage(buf);
+        assert(bytes <= *ttracker->mem_owner);
+        *ttracker->mem_owner -= (bytes <= *ttracker->mem_owner) ? bytes : *ttracker->mem_owner;
+    }
+    DCE2_BufferDestroy(buf);
+    buf = nullptr;
+}
 
 struct DCE2_SmbRequestTracker
 {
@@ -485,6 +516,24 @@ struct DCE2_SmbRequestTracker
     // For TreeConnect to know whether it's to IPC
     bool is_ipc;
 };
+
+// a request's file name counts against its session until freed or handed off
+inline void DCE2_SmbChargeRequestName(const DCE2_SmbRequestTracker* rtracker)
+{
+    if (rtracker->ttracker.mem_owner)
+        *rtracker->ttracker.mem_owner += rtracker->file_name_size;
+}
+
+inline void DCE2_SmbReleaseRequestName(const DCE2_SmbRequestTracker* rtracker)
+{
+    size_t* const owner = rtracker->ttracker.mem_owner;
+    if (owner)
+    {
+        const size_t bytes = rtracker->file_name_size;
+        assert(bytes <= *owner);
+        *owner -= (bytes <= *owner) ? bytes : *owner;
+    }
+}
 
 struct DCE2_SmbSsnData
 {
@@ -540,6 +589,8 @@ struct DCE2_SmbSsnData
     DCE2_SmbFileTracker* fb_ftracker;
     bool block_pdus;
     uint32_t retained_co_seg_bytes = 0;
+    // file names, named pipe CO trackers and transaction buffers owned by this session's trackers
+    size_t tracker_extra_bytes = 0;
 
     // Maximum file depth as returned from file API
     int64_t max_file_depth;
@@ -555,7 +606,10 @@ struct DCE2_SmbFsm
 class Dce2SmbFlowData : public snort::FlowData
 {
 public:
-    FLOW_DATA_SIZE_OF(Dce2SmbFlowData)
+    // includes the version-specific session data, which is set before attach
+    size_t size_of() const override;
+    size_t dynamic_mem_usage() const;
+    void sync_mem();
     Dce2SmbFlowData();
     ~Dce2SmbFlowData() override;
 
@@ -566,6 +620,9 @@ public:
     static unsigned inspector_id;
     DCE2_SmbVersion smb_version;
     void* dce2_smb_session_data;
+
+private:
+    size_t accounted_dynamic = 0;
 };
 
 // Used for reassembled packets.  The client region is sized per SMB version:

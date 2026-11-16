@@ -65,6 +65,7 @@ HttpTransaction::HttpTransaction(HttpFlowData* session_data_, snort::Flow* const
         static_cast<HttpInspect*>(flow->assistant_gadget) :
         static_cast<HttpInspect*>(flow->gadget);
     pub_id = hi->get_pub_id();
+    flow->add_mem(transaction_memory_usage_estimate);
 }
 
 void HttpTransaction::publish_end_of_transaction()
@@ -115,6 +116,7 @@ HttpTransaction::~HttpTransaction()
     }
     delete_section_list(body_list);
     delete_section_list(archive_status_list);
+    flow->sub_mem(transaction_memory_usage_estimate);
 }
 
 HttpTransaction* HttpTransaction::attach_my_transaction(HttpFlowData* session_data, SourceId

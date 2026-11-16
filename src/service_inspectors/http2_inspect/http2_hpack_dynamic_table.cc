@@ -26,9 +26,16 @@
 
 #include <cstring>
 
+#include "flow/flow.h"
+
+#include "http2_flow_data.h"
 #include "http2_hpack_table.h"
 
 using namespace Http2Enums;
+
+HpackDynamicTable::HpackDynamicTable(const Http2FlowData* sd) :
+    flow(sd ? sd->flow : nullptr), circular_buf(ARRAY_CAPACITY, nullptr)
+{ }
 
 HpackDynamicTable::~HpackDynamicTable()
 {
@@ -37,6 +44,9 @@ HpackDynamicTable::~HpackDynamicTable()
     {
         delete *it;
     }
+
+    if (flow)
+        flow->sub_mem(rfc_table_size);
 }
 
 bool HpackDynamicTable::add_entry(const Field& name, const Field& value)
@@ -58,6 +68,9 @@ bool HpackDynamicTable::add_entry(const Field& name, const Field& value)
     // Create new entry. This is done before pruning because the entry referenced by the new name
     // may be pruned.
     HpackTableEntry* new_entry = new HpackTableEntry(name, value);
+    // The RFC size is the entry plus its owned name/value copies
+    if (flow)
+        flow->add_mem(new_entry_size);
 
     // If add entry would exceed max table size, evict old entries
     prune_to_size(max_size - new_entry_size);
@@ -93,6 +106,7 @@ const HpackTableEntry* HpackDynamicTable::get_entry(uint32_t virtual_index) cons
  */
 void HpackDynamicTable::prune_to_size(uint32_t new_max_size)
 {
+    const uint32_t old_table_size = rfc_table_size;
     while (rfc_table_size > new_max_size)
     {
         const uint32_t last_index = (start + num_entries - 1 + ARRAY_CAPACITY) % ARRAY_CAPACITY;
@@ -102,6 +116,9 @@ void HpackDynamicTable::prune_to_size(uint32_t new_max_size)
         delete circular_buf[last_index];
         circular_buf[last_index] = nullptr;
     }
+
+    if (flow)
+        flow->sub_mem(old_table_size - rfc_table_size);
 }
 
 void HpackDynamicTable::update_size(uint32_t new_size)

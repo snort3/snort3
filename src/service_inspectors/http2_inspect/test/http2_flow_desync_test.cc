@@ -156,6 +156,7 @@ void Http2Frame::print_frame(FILE*) { }
 THREAD_LOCAL snort::ProfileStats Http2Module::http2_profile;
 THREAD_LOCAL PegCount Http2Module::peg_counts[Http2Enums::PEG_COUNT__MAX] = { };
 
+HpackDynamicTable::HpackDynamicTable(const Http2FlowData*) : flow(nullptr) { }
 HpackDynamicTable::~HpackDynamicTable() { }
 
 uint32_t Http2PushPromiseFrame::get_promised_stream_id(const uint8_t*, uint32_t) { return 0; }

@@ -55,6 +55,8 @@ HttpFlowData::HttpFlowData(Flow* flow, const HttpParaList* params_) :
     FlowData(inspector_id), params(params_)
 {
     // Memory accounting: see FLOW_DATA_SIZE_OF in the header.
+    // HTTP/2 streams never attach this to the store, so set the flow here too.
+    set_flow(flow);
 #ifdef REG_TEST
     if (HttpTestManager::use_test_output(HttpTestManager::IN_HTTP))
     {
@@ -101,9 +103,9 @@ HttpFlowData::~HttpFlowData()
     {
         delete infractions[k];
         delete events[k];
-        delete[] section_buffer[k];
-        delete[] partial_buffer[k];
-        delete[] partial_detect_buffer[k];
+        free_buf(section_buffer[k], section_buffer_size[k]);
+        free_buf(partial_buffer[k], partial_buffer_size[k]);
+        free_buf(partial_detect_buffer[k], partial_detect_length[k]);
         delete compress[k];
         delete partial_mime_bufs[k];
         HttpTransaction::delete_transaction(transaction[k], nullptr);
@@ -209,6 +211,8 @@ bool HttpFlowData::add_to_pipeline(HttpTransaction* latest)
     if (pipeline == nullptr)
     {
         pipeline = new HttpTransaction*[MAX_PIPELINE];
+        if (owner_flow)
+            owner_flow->add_mem(MAX_PIPELINE * sizeof(HttpTransaction*));
         HttpModule::increment_peg_counts(PEG_PIPELINED_FLOWS);
     }
     assert(!pipeline_overflow && !pipeline_underflow);
@@ -250,6 +254,8 @@ void HttpFlowData::delete_pipeline()
     {
         delete pipeline[k];
     }
+    if (pipeline && owner_flow)
+        owner_flow->sub_mem(MAX_PIPELINE * sizeof(HttpTransaction*));
     delete[] pipeline;
 }
 
@@ -275,12 +281,10 @@ void HttpFlowData::finish_hx_body(HttpCommon::SourceId source_id, HttpCommon::HX
         // We've already sent all data through detection so no need to reinspect. Just need to
         // prep for trailers
         partial_buffer_length[source_id] = 0;
-        delete[] partial_buffer[source_id];
-        partial_buffer[source_id] = nullptr;
+        free_buf(partial_buffer[source_id], partial_buffer_size[source_id]);
 
+        free_buf(partial_detect_buffer[source_id], partial_detect_length[source_id]);
         partial_detect_length[source_id] = 0;
-        delete[] partial_detect_buffer[source_id];
-        partial_detect_buffer[source_id] = nullptr;
 
         body_octets[source_id] += partial_inspected_octets[source_id];
         partial_inspected_octets[source_id] = 0;

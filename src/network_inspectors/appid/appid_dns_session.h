@@ -114,6 +114,10 @@ public:
     uint32_t get_host_len() const
     { return host ? strlen(host) : 0; }
 
+    // fixed charge; the host string (a DNS name) is small and set at most a few times
+    static constexpr size_t memory_usage()
+    { return sizeof(AppIdDnsSession); }
+
     uint16_t get_host_offset() const
     { return host_offset; }
 

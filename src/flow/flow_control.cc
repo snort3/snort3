@@ -723,6 +723,9 @@ unsigned FlowControl::process(Flow* flow, Packet* p, bool new_ha_flow)
         StreamLog::add_tunnel_info(*p);
         flow_log("Session: new snort session\n");
 
+        // the previous session's peak was kept for release and dump_flows until now
+        flow->reset_peak_mem_usage();
+
         init_roles(p, flow);
 
         // process expected flows

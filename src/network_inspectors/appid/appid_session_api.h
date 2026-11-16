@@ -205,6 +205,26 @@ private:
     void set_netbios_domain(AppidChangeBits& change_bits, const char* domain);
     bool prefer_eve_client_over_appid_http_client() const;
 
+    size_t dynamic_mem_usage() const
+    {
+        size_t bytes = 0;
+        for (const auto& hs : hsessions)
+            bytes += hs->memory_usage();
+        for (const auto& ds : dsessions)
+            bytes += ds.second->memory_usage();
+        if (dsession)
+            bytes += dsession->memory_usage();
+        return bytes;
+    }
+
+    size_t http_sessions_mem_usage() const
+    {
+        size_t bytes = 0;
+        for (const auto& hs : hsessions)
+            bytes += hs->memory_usage();
+        return bytes;
+    }
+
     AppIdHttpSession* get_hsession(uint32_t stream_index = 0) const;
 
     void delete_session_data()

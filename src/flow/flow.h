@@ -262,6 +262,7 @@ public:
     }
     size_t get_mem_usage() const { return mem_bytes; }
     size_t get_peak_mem_usage() const { return peak_mem_bytes; }
+    void reset_peak_mem_usage() { peak_mem_bytes = mem_bytes; }
 
     uint32_t update_session_flags(uint32_t ssn_flags)
     { return ssn_state.session_flags = ssn_flags; }

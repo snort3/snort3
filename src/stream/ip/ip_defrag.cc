@@ -124,12 +124,13 @@ using namespace snort;
 
 struct Fragment
 {
-    Fragment(uint32_t& count, uint16_t flen, const uint8_t* fptr, int ord) : live(count)
-    { init(flen, fptr, ord); }
+    Fragment(uint32_t& count, Flow* flow, uint16_t flen, const uint8_t* fptr, int ord)
+        : live(count)
+    { init(flow, flen, fptr, ord); }
 
     Fragment(uint32_t& count, const Fragment* other, int ord) : live(count)
     {
-        init(other->flen, other->fptr, ord);
+        init(other->owner_flow, other->flen, other->fptr, ord);
         data = fptr + (other->data - other->fptr);
         size = other->size;
         offset = other->offset;
@@ -141,33 +142,40 @@ struct Fragment
 
     ~Fragment()
     {
+        if (owner_flow)
+            owner_flow->sub_mem(sizeof(Fragment) + flen);
         delete[] fptr;
         ip_stats.nodes_released++;
         live--;
     }
 
+    // pointers first so the node, owner_flow included, fits in 64 bytes
     uint8_t* data = nullptr;    /* ptr to adjusted start position */
-    uint16_t size = 0;          /* adjusted frag size */
-    uint16_t offset = 0;        /* adjusted offset position */
-
     uint8_t* fptr = nullptr;    /* free pointer */
-    uint16_t flen = 0;          /* free len, unneeded? */
 
     Fragment* prev = nullptr;
     Fragment* next = nullptr;
+
+    uint16_t size = 0;          /* adjusted frag size */
+    uint16_t offset = 0;        /* adjusted offset position */
+    uint16_t flen = 0;          /* free len, unneeded? */
 
     int ord = 0;
     char last = 0;
 
 private:
     uint32_t& live;  // the count this node was charged to
+    Flow* owner_flow = nullptr;
 
-    inline void init(uint16_t new_flen, const uint8_t* new_fptr, int new_ord)
+    inline void init(Flow* flow, uint16_t new_flen, const uint8_t* new_fptr, int new_ord)
     {
         assert(new_flen > 0);
 
         flen = new_flen;
         fptr = new uint8_t[new_flen];
+        owner_flow = flow;
+        if (owner_flow)
+            owner_flow->add_mem(sizeof(Fragment) + new_flen);
         ord = new_ord;
 
         memcpy(fptr, new_fptr, new_flen);
@@ -176,6 +184,8 @@ private:
         live++;
     }
 };
+
+static_assert(sizeof(Fragment) <= 64, "Fragment should stay within 64 bytes");
 
 /*  G L O B A L S  **************************************************/
 
@@ -1700,7 +1710,7 @@ left_overlap_last:
                     if (trim < len)
                         checkTinyFragments(fe, p, len - trim);
 
-                    ret = add_frag_node(ft, fe, fragStart, fragLength, 0, len,
+                    ret = add_frag_node(p->flow, ft, fe, fragStart, fragLength, 0, len,
                         slide, trunc, frag_offset, left, &newfrag);
                     if (ret != FRAG_INSERT_OK)
                     {
@@ -1800,7 +1810,7 @@ right_overlap_last:
 
     if (addthis)
     {
-        ret = add_frag_node(ft, fe, fragStart, fragLength, lastfrag, len,
+        ret = add_frag_node(p->flow, ft, fe, fragStart, fragLength, lastfrag, len,
             slide, trunc, frag_offset, left, &newfrag);
     }
     else
@@ -1900,7 +1910,7 @@ int Defrag::new_tracker(Packet* p, FragTracker* ft)
     /* initialize the fragment list */
     ft->fraglist = nullptr;
 
-    f = new Fragment(live_nodes(), fragLength, fragStart, ft->ordinal++);
+    f = new Fragment(live_nodes(), p->flow, fragLength, fragStart, ft->ordinal++);
 
     f->size = fragLength;
     f->offset = frag_off;
@@ -1973,6 +1983,7 @@ int Defrag::new_tracker(Packet* p, FragTracker* ft)
  * @retval FRAG_INSERT_OK All okay
  */
 int Defrag::add_frag_node(
+    Flow* flow,
     FragTracker* ft,
     FragEngine* fe,
     const uint8_t* fragStart,
@@ -2022,7 +2033,7 @@ int Defrag::add_frag_node(
     if ( frag_node_limit_reached() )
         return FRAG_INSERT_FAILED;
 
-    newfrag = new Fragment(live_nodes(), fragLength, fragStart, ft->ordinal++);
+    newfrag = new Fragment(live_nodes(), flow, fragLength, fragStart, ft->ordinal++);
 
     /*
      * twiddle the frag values for overlaps
@@ -2145,11 +2156,14 @@ public:
     DefragTestPeer(FragEngine& fe) : defrag(fe) { }
 
     int add(FragTracker* ft, FragEngine* fe, const uint8_t* buf, uint16_t len,
-        uint16_t offset, Fragment* left, Fragment** ret)
-    { return defrag.add_frag_node(ft, fe, buf, len, 0, len, 0, 0, offset, left, ret); }
+        uint16_t offset, Fragment* left, Fragment** ret, Flow* flow = nullptr)
+    { return defrag.add_frag_node(flow, ft, fe, buf, len, 0, len, 0, 0, offset, left, ret); }
 
     int dup(FragTracker* ft, Fragment* left, Fragment** ret)
     { return defrag.dup_frag_node(ft, left, ret); }
+
+    bool expired(Packet* p, FragTracker* ft, const FragEngine* fe)
+    { return defrag.expired(p, ft, fe); }
 
 private:
     Defrag defrag;
@@ -2234,6 +2248,66 @@ TEST_CASE("stream_ip max_frags bounds live nodes", "[defrag]")
     }
 
     delete_tracker(&ft);
+}
+
+// fragment nodes, split duplicates included, are charged to their flow and
+// released by overlap replacement, timeout, and tracker cleanup
+TEST_CASE("stream_ip fragment nodes charge their flow", "[defrag]")
+{
+    const uint8_t payload[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    const size_t node_mem = sizeof(Fragment) + sizeof(payload);
+
+    FragEngine fe;
+    fe.max_frags = 16;
+    fe.frag_timeout = 60;
+
+    DefragTestPeer peer(fe);
+    FragTracker ft = {};
+    ft.engine = &fe;
+
+    Flow flow;
+    const size_t baseline = flow.get_mem_usage();
+
+    Fragment* first = nullptr;
+    REQUIRE(peer.add(&ft, &fe, payload, sizeof(payload), 0, nullptr, &first, &flow) ==
+        FRAG_INSERT_OK);
+    CHECK(flow.get_mem_usage() == baseline + node_mem);
+
+    SECTION("a split duplicate is charged to the same flow")
+    {
+        Fragment* dup = nullptr;
+        REQUIRE(peer.dup(&ft, first, &dup) == FRAG_INSERT_OK);
+        CHECK(flow.get_mem_usage() == baseline + 2 * node_mem);
+    }
+
+    SECTION("replacing an overlapped node releases the old one")
+    {
+        delete_node(&ft, first);
+        CHECK(flow.get_mem_usage() == baseline);
+
+        Fragment* replacement = nullptr;
+        REQUIRE(peer.add(&ft, &fe, payload, sizeof(payload), 0, nullptr, &replacement, &flow) ==
+            FRAG_INSERT_OK);
+        CHECK(flow.get_mem_usage() == baseline + node_mem);
+    }
+
+    SECTION("a timed out tracker releases every node")
+    {
+        Fragment* second = nullptr;
+        REQUIRE(peer.add(&ft, &fe, payload, sizeof(payload), sizeof(payload), first, &second,
+            &flow) == FRAG_INSERT_OK);
+        CHECK(flow.get_mem_usage() == baseline + 2 * node_mem);
+
+        DAQ_PktHdr_t hdr = {};
+        hdr.ts.tv_sec = ft.frag_time.tv_sec + fe.frag_timeout;
+        Packet p(false);
+        p.pkth = &hdr;
+        CHECK(peer.expired(&p, &ft, &fe));
+        CHECK(flow.get_mem_usage() == baseline);
+    }
+
+    delete_tracker(&ft);
+    CHECK(flow.get_mem_usage() == baseline);
 }
 
 #endif

@@ -174,6 +174,8 @@ public:
     bool process(Packet*, const uint8_t* file_data, int data_size, FilePosition, FilePolicyBase*);
     bool process(Packet*, const uint8_t* file_data, int data_size, uint64_t offset, FilePolicyBase*,
         FilePosition position=SNORT_FILE_POSITION_UNKNOWN);
+    // queued out-of-order data is charged to the flow that owns this context
+    void init_segments(Flow* owner);
     void process_file_signature_sha256(const uint8_t* file_data, int data_size, FilePosition);
     void update_file_size(int data_size, FilePosition position);
     void stop_file_capture();

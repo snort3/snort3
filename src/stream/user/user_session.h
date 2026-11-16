@@ -44,6 +44,7 @@ struct UserSegment
 
     unsigned get_unused_len();
     uint8_t* get_unused_data();
+    unsigned mem_size() const { return size; }
 
 private:
     unsigned len;
@@ -59,7 +60,7 @@ struct UserTracker
     ~UserTracker();
 
     void init();
-    void term();
+    void term(snort::Flow*);
 
     void process(snort::Packet*);
     void add_data(snort::Packet*);

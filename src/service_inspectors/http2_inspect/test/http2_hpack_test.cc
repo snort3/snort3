@@ -27,6 +27,7 @@
 #include <vector>
 #include <algorithm>
 
+#include "../../../flow/flow.h"
 #include "../../../flow/flow_data.h"
 #include "../../../framework/counts.h"
 #include "../../http_inspect/http_field.h"
@@ -54,6 +55,10 @@ bool HttpTestManager::print_hex {};
 
 snort::FlowData::~FlowData() = default;
 snort::FlowData::FlowData(unsigned int) { }
+snort::Flow::Flow() { }
+snort::Flow::~Flow() { }
+void snort::FlowStash::reset() { }
+snort::FlowDataStore::~FlowDataStore() { }
 THREAD_LOCAL PegCount Http2Module::peg_counts[Http2Enums::PEG_COUNT__MAX] = { };
 uint32_t Http2ConnectionSettings::get_param(uint16_t) { return 42; }
 Http2DataCutter::Http2DataCutter(Http2FlowData* _session_data, HttpCommon::SourceId src_id)
@@ -677,6 +682,89 @@ TEST(http2_hpack_dynamic_table_size, clamp_down_evicts_entries)
     table.update_size(entry_size - 1);
     CHECK_EQUAL(entry_size - 1, table.get_max_size());
     POINTERS_EQUAL(nullptr, table.get_entry(62));
+}
+
+static snort::Flow* s_flow = nullptr;
+static Http2FlowData* s_session_data = nullptr;
+static size_t s_base = 0;
+static uint8_t s_buf[200] = {};
+
+static bool add(HpackDynamicTable& table, uint32_t name_len, uint32_t value_len)
+{ return table.add_entry(Field(name_len, s_buf), Field(value_len, s_buf)); }
+
+static size_t rfc_size(uint32_t name_len, uint32_t value_len)
+{ return name_len + value_len + 32; }
+
+// Each table must be back at the starting usage once it is destroyed.
+TEST_GROUP(http2_hpack_dynamic_table_mem)
+{
+    void setup() override
+    {
+        s_flow = new snort::Flow;
+        s_session_data = new Http2FlowData(s_flow);
+        s_base = s_flow->get_mem_usage();
+    }
+
+    void teardown() override
+    {
+        delete s_session_data;
+        s_session_data = nullptr;
+        CHECK_EQUAL(s_base, s_flow->get_mem_usage());
+        delete s_flow;
+        s_flow = nullptr;
+    }
+};
+
+TEST(http2_hpack_dynamic_table_mem, insert_evicts_oldest)
+{
+    HpackDynamicTable table(s_session_data);
+    // 232 + 132 fit in 400; a second 132 evicts the 232
+    table.update_size(400);
+    CHECK(add(table, 100, 100));
+    CHECK_EQUAL(s_base + rfc_size(100, 100), s_flow->get_mem_usage());
+    CHECK(add(table, 50, 50));
+    CHECK(add(table, 50, 50));
+    CHECK_EQUAL(s_base + 2 * rfc_size(50, 50), s_flow->get_mem_usage());
+}
+
+TEST(http2_hpack_dynamic_table_mem, update_size_shrinks)
+{
+    HpackDynamicTable table(s_session_data);
+    CHECK(add(table, 100, 100));
+    CHECK(add(table, 50, 50));
+    CHECK(add(table, 50, 50));
+    table.update_size(2 * rfc_size(50, 50));
+    CHECK_EQUAL(s_base + 2 * rfc_size(50, 50), s_flow->get_mem_usage());
+    table.update_size(rfc_size(50, 50));
+    CHECK_EQUAL(s_base + rfc_size(50, 50), s_flow->get_mem_usage());
+}
+
+TEST(http2_hpack_dynamic_table_mem, oversize_entry_clears)
+{
+    HpackDynamicTable table(s_session_data);
+    table.update_size(300);
+    CHECK(add(table, 100, 100));
+    CHECK(add(table, 200, 100));
+    CHECK_EQUAL(s_base, s_flow->get_mem_usage());
+    CHECK(add(table, 50, 50));
+}
+
+// Entries added through the flow data's own decoder are charged to its flow
+TEST(http2_hpack_dynamic_table_mem, decoder_charges_flow)
+{
+    Http2EventGen events;
+    Http2Infractions infractions;
+    Http2RequestLine start_line(&events, &infractions);
+    // literal with incremental indexing: accept: */*
+    const uint8_t encoded[] = { 0x53, 0x03, '*', '/', '*' };
+    Http2HpackDecoder* decoder = s_session_data->get_hpack_decoder(HttpCommon::SRC_CLIENT);
+    CHECK(decoder->decode_headers(encoded, sizeof(encoded), &start_line, false));
+    Field decoded;
+    decoder->set_decoded_headers(decoded);
+    CHECK_EQUAL(s_base + rfc_size(6, 3), s_flow->get_mem_usage());
+    delete s_session_data;
+    s_session_data = nullptr;
+    CHECK_EQUAL(s_base, s_flow->get_mem_usage());
 }
 
 int main(int argc, char** argv)

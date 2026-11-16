@@ -356,6 +356,7 @@ public:
     TcpReassembler* oaitw_reassembler = nullptr;
     TcpSession* session = nullptr;
     TcpAlerts tcp_alerts;
+    size_t helper_mem = 0;   // charged to the flow by sync_helper_mem()
 
     uint64_t bytes_skipped = 0;    // number of bytes skipped in the stream
     uint64_t bytes_missing = 0;    // number of bytes missing in the stream
@@ -364,6 +365,10 @@ public:
     uint32_t r_win_base = 0; // remote side window base sequence number (the last ack we got)
     uint32_t small_seg_count = 0;
     FinSeqNumStatus fin_seq_status = FIN_NOT_SEEN;
+
+    // Reassemblers and overlap state are heap objects outside sizeof(TcpSession)
+    void sync_helper_mem();
+    void release_helper_mem();
 
 private:
     void update_flush_policy(snort::StreamSplitter*);

@@ -57,11 +57,14 @@ public:
     static unsigned inspector_id;
     static void init() { inspector_id = snort::FlowData::create_flow_data_id(); }
 
-    // infractions[]/events[] are allocated for the whole object lifetime
-    // and so are part of the fixed footprint the store accounts via
-    // size_of(). Transient frame buffers are not currently tracked.
+    // infractions[]/events[] and the HPACK decoders' two fixed 512-pointer
+    // circular tables are allocated for the whole object lifetime and so are
+    // part of the fixed footprint the store accounts via size_of(). HPACK
+    // dynamic table entries are charged as added; transient frame buffers are
+    // not currently tracked.
     FLOW_DATA_SIZE_OF_EXTRA(Http2FlowData,
-        2 * sizeof(Http2Infractions) + 2 * sizeof(Http2EventGen))
+        2 * sizeof(Http2Infractions) + 2 * sizeof(Http2EventGen) +
+        2 * 512 * sizeof(HpackTableEntry*))
 
     // Used by http_inspect to store its stuff
     HttpFlowData* get_hi_flow_data();
@@ -79,6 +82,7 @@ public:
     friend class Http2HeadersFrameTrailer;
     friend class Http2HeadersFrameWithStartline;
     friend class Http2Hpack;
+    friend class HpackDynamicTable;
     friend class Http2Inspect;
     friend class Http2PriorityFrame;
     friend class Http2PushPromiseFrame;
@@ -128,6 +132,7 @@ public:
 #endif
 
 protected:
+    // Must precede hpack_decoder: its tables read flow during member init
     snort::Flow* flow;
     HttpInspect* const hi;
     HttpStreamSplitter* hi_ss[2] = { nullptr, nullptr };

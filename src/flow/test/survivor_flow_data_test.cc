@@ -174,6 +174,8 @@ TEST(survivor_flow_data, single_pending_gadget_stays_pinned_across_rebind)
     TestInspector a, b;
     Flow flow;
 
+    const size_t baseline = flow.get_mem_usage();
+
     flow.set_gadget(&a);
     // cppcheck-suppress danglingLifetime ; false positive: pending is cleared in setup() before every test; &a is inserted and queried only while a is alive in this test
     pending.insert(&a);  // a is now "removed" while still gadget
@@ -182,6 +184,8 @@ TEST(survivor_flow_data, single_pending_gadget_stays_pinned_across_rebind)
 
     CHECK_EQUAL(1u, a.get_ref(1)); // SurvivorFlowData's pin, not the ordinary ref
     CHECK_EQUAL(1u, b.get_ref(1));
+    CHECK_EQUAL(baseline + sizeof(SurvivorFlowData) +
+        FlowDataStore::FLOW_DATA_INCREMENTS * sizeof(FlowData*), flow.get_mem_usage());
 
     // flow's destructor runs before a/b's (declared after them): it frees
     // the SurvivorFlowData pin on a and drops b's ordinary gadget ref

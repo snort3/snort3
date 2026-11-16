@@ -52,6 +52,8 @@ using namespace snort;
 THREAD_LOCAL const Trace* stream_user_trace = nullptr;
 
 static Packet s_rebuilt(false);
+static Flow s_flow;  // queued user segments charge their flow
+static size_t s_mem_baseline = 0;
 static uint8_t s_pdu_buf[Packet::max_dsize];
 static const int32_t* s_paf_results = nullptr;
 static unsigned s_paf_result_count = 0;
@@ -211,7 +213,9 @@ static void load(UserTracker& ut, const unsigned* lens, unsigned count)
 
     for ( unsigned i = 0; i < count; ++i )
     {
-        ut.seg_list.push_back(UserSegment::init(payload, lens[i]));
+        UserSegment* us = UserSegment::init(payload, lens[i]);
+        s_flow.add_mem(us->mem_size());  // as add_data() charges it
+        ut.seg_list.push_back(us);
         ut.total += lens[i];
     }
 }
@@ -227,12 +231,15 @@ TEST_GROUP(user_tracker_flush)
         s_paf_results = nullptr;
         s_paf_result_count = 0;
         s_paf_calls = 0;
+        s_mem_baseline = s_flow.get_mem_usage();
     }
 
     void teardown() override
     {
         s_paf_results = nullptr;
         s_paf_result_count = 0;
+        // every queued segment's charge must have been released
+        CHECK_EQUAL(s_mem_baseline, s_flow.get_mem_usage());
     }
 };
 
@@ -248,7 +255,7 @@ TEST(user_tracker_flush, flush_across_two_segments_ending_on_the_boundary)
     load(ut, lens, 2);
 
     Packet p(false);
-    p.flow = nullptr;
+    p.flow = &s_flow;
     ut.flush(&p, amount, PKT_PDU_HEAD | PKT_PDU_TAIL);
 
     CHECK_EQUAL(2, ss.calls);
@@ -278,7 +285,7 @@ TEST(user_tracker_flush, partial_flush_across_two_segments)
     load(ut, lens, 2);
 
     Packet p(false);
-    p.flow = nullptr;
+    p.flow = &s_flow;
     ut.flush(&p, amount, PKT_PDU_HEAD | PKT_PDU_TAIL);
 
     CHECK_EQUAL(2, ss.calls);
@@ -291,6 +298,7 @@ TEST(user_tracker_flush, partial_flush_across_two_segments)
     CHECK_EQUAL(lens[0] + lens[1] - amount, ut.total);
 
     ut.splitter = nullptr;
+    ut.term(&s_flow);
 }
 
 TEST(user_tracker_flush, single_segment_flush)
@@ -303,7 +311,7 @@ TEST(user_tracker_flush, single_segment_flush)
     load(ut, lens, 1);
 
     Packet p(false);
-    p.flow = nullptr;
+    p.flow = &s_flow;
     ut.flush(&p, lens[0], PKT_PDU_HEAD | PKT_PDU_TAIL);
 
     CHECK_EQUAL(1, ss.calls);
@@ -323,7 +331,7 @@ TEST(user_tracker_flush, split_packet_uses_running_scan_total)
     ut.splitter = &ss;
 
     Packet p(false);
-    p.flow = nullptr;
+    p.flow = &s_flow;
     p.packet_flags = PKT_FROM_CLIENT;
     p.data = s_pdu_buf;
     p.dsize = 1000;
@@ -345,6 +353,7 @@ TEST(user_tracker_flush, split_packet_uses_running_scan_total)
     CHECK_EQUAL(5000, ut.total);
 
     ut.splitter = nullptr;
+    ut.term(&s_flow);
 }
 
 TEST(user_tracker_flush, partial_flush_rescans_retained_tail)
@@ -362,7 +371,7 @@ TEST(user_tracker_flush, partial_flush_rescans_retained_tail)
     ut.splitter = &ss;
 
     Packet p(false);
-    p.flow = nullptr;
+    p.flow = &s_flow;
     p.packet_flags = PKT_FROM_CLIENT;
     p.data = s_pdu_buf;
     p.dsize = 4064;

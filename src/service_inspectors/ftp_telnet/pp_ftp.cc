@@ -1753,7 +1753,10 @@ int check_ftp(FTP_SESSION* ftpssn, Packet* p, int iMode)
                 const unsigned char* param_end = (cr_pos != nullptr) ? cr_pos : end;
                 size_t param_len = param_end - param_start;
 
+                const size_t old_param_capacity = req->param_buffer.capacity();
                 req->param_buffer.resize(param_len + 1);
+                if (req->param_buffer.capacity() > old_param_capacity)
+                    p->flow->add_mem(req->param_buffer.capacity() - old_param_capacity);
                 if (param_len > 0)
                     memcpy(req->param_buffer.data(), param_start, param_len);
                 req->param_buffer[param_len] = '\0';

@@ -146,6 +146,8 @@ public:
     { return ptype_scan_counts[type]; }
 
     void clear_all_fields();
+    size_t memory_usage() const
+    { return sizeof(AppIdHttpSession) + metadata_mem_usage(); }
     void set_client(AppId, AppidChangeBits&, const char*, const char* version = nullptr);
     void set_payload(AppId, AppidChangeBits&, const char* type = nullptr,
         const char* version = nullptr);
@@ -178,6 +180,16 @@ public:
     uint16_t scan_flags = 0;
     
 protected:
+
+    size_t metadata_mem_usage() const;
+    static size_t string_mem_usage(const std::string* str)
+    {
+        if (!str)
+            return 0;
+        const size_t inline_capacity = std::string().capacity();
+        return sizeof(std::string) +
+            (str->capacity() > inline_capacity ? str->capacity() + 1 : 0);
+    }
 
     void init_chp_match_descriptor(ChpMatchDescriptor& cmd);
     bool initial_chp_sweep(ChpMatchDescriptor&, HttpPatternMatchers&);

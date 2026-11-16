@@ -296,6 +296,7 @@ static DCE2_Ret DCE2_SmbNtTransactCreateReq(DCE2_SmbSsnData* ssd,
     ssd->cur_rtracker->file_name_unicode = unicode;
     ssd->cur_rtracker->file_name =
         DCE2_SmbGetFileName(param_ptr, file_name_length, unicode, &ssd->cur_rtracker->file_name_size);
+    DCE2_SmbChargeRequestName(ssd->cur_rtracker);
 
     return DCE2_RET__SUCCESS;
 }
@@ -872,10 +873,8 @@ static DCE2_Ret DCE2_SmbUpdateTransResponse(DCE2_SmbSsnData* ssd,
         ttracker->tpcnt = tpcnt;
         ttracker->dsent = 0;
         ttracker->psent = 0;
-        DCE2_BufferDestroy(ttracker->dbuf);
-        ttracker->dbuf = nullptr;
-        DCE2_BufferDestroy(ttracker->pbuf);
-        ttracker->pbuf = nullptr;
+        DCE2_SmbFreeTransBuffer(ttracker, ttracker->dbuf);
+        DCE2_SmbFreeTransBuffer(ttracker, ttracker->pbuf);
     }
     else
     {
@@ -967,6 +966,7 @@ static DCE2_Ret DCE2_SmbTrans2Open2Req(DCE2_SmbSsnData* ssd,
     ssd->cur_rtracker->file_name_unicode = unicode;
     ssd->cur_rtracker->file_name =
         DCE2_SmbGetFileName(param_ptr, param_len, unicode, &ssd->cur_rtracker->file_name_size);
+    DCE2_SmbChargeRequestName(ssd->cur_rtracker);
 
     return DCE2_RET__SUCCESS;
 }

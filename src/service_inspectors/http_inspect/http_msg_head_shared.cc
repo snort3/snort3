@@ -137,6 +137,7 @@ void HttpMsgHeadShared::create_norm_head_list()
                 headers_present[header_name_id[j]] = true;
                 NormalizedHeader* tmp_ptr = norm_heads;
                 norm_heads = new NormalizedHeader(tmp_ptr, 1, header_name_id[j]);
+                track_mem(sizeof(NormalizedHeader));
             }
         }
     }
@@ -153,7 +154,9 @@ void HttpMsgHeadShared::parse_header_block()
 
     // The number of header lines in a message may be zero
     const int32_t nlines = session_data->num_head_lines[source_id];
-    header_line = new Field[nlines > 0 ? (size_t)nlines : 0u];
+    const size_t line_count = nlines > 0 ? (size_t)nlines : 0u;
+    header_line = new Field[line_count];
+    track_mem(line_count * sizeof(Field));
 
     // session_data->num_head_lines is computed by HttpStreamSplitter without consideration of
     // wrapping and may occasionally overstate the actual number of headers. That was OK for
@@ -323,6 +326,7 @@ void HttpMsgHeadShared::parse_header_lines()
     header_name = new Field[nh];
     header_value = new Field[nh];
     header_name_id = new HeaderId[nh];
+    track_mem(nh * (2 * sizeof(Field) + sizeof(HeaderId)));
 
     for (int k=0; k < num_headers; k++)
     {
@@ -470,6 +474,7 @@ const Field& HttpMsgHeadShared::get_classic_raw_header()
     assert(current == length);
 
     classic_raw_header.set(length, buffer, true);
+    track_mem(length);
     return classic_raw_header;
 }
 

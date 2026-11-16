@@ -67,9 +67,8 @@ void HttpStreamSplitter::prepare_flush(HttpFlowData* session_data, uint32_t* flu
 
     if ( session_data->compress[source_id] != nullptr and section_type == SEC_DISCARD )
     {
-        delete[] session_data->partial_buffer[source_id];
-
-        session_data->partial_buffer[source_id] = nullptr;
+        session_data->free_buf(session_data->partial_buffer[source_id],
+            session_data->partial_buffer_size[source_id]);
         session_data->partial_buffer_length[source_id] = 0;
     }
 

@@ -295,6 +295,14 @@ TEST(stash_tests, mem_accounting_round_trip)
         const size_t long_str = flow.get_mem_usage();
         stash.store("item_2", "tiny");
         CHECK(flow.get_mem_usage() < long_str);
+
+        // the retained array is charged again when the stash is reused
+        stash.reset();
+        CHECK_EQUAL(baseline, flow.get_mem_usage());
+        stash.store("item_3", val);
+        CHECK(flow.get_mem_usage() > baseline);
+        stash.reset();
+        CHECK_EQUAL(baseline, flow.get_mem_usage());
     }
 
     // every add_mem() is matched by a sub_mem() once the stash goes away

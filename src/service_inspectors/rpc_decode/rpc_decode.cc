@@ -83,6 +83,7 @@ struct RpcChunkNode
 
 struct RpcSsnData
 {
+    Flow* owner_flow;
     int active;
     int events;
     uint32_t cur_frag_len;
@@ -250,6 +251,9 @@ static RpcStatus RpcChunkAppend(RpcSsnData* rsdata, const uint8_t* data, uint32_
             node->allocated = alloc_size;
             node->next = nullptr;
 
+            if (rsdata->owner_flow)
+                rsdata->owner_flow->add_mem(sizeof(RpcChunkNode) + alloc_size);
+
             if (rsdata->chunks_tail != nullptr)
                 rsdata->chunks_tail->next = node;
             else
@@ -276,6 +280,8 @@ static void RpcChunksClear(RpcSsnData* rsdata)
     while (node != nullptr)
     {
         RpcChunkNode* next = node->next;
+        if (rsdata->owner_flow)
+            rsdata->owner_flow->sub_mem(sizeof(RpcChunkNode) + node->allocated);
         snort_free(node->data);
         snort_free(node);
         node = next;
@@ -608,6 +614,7 @@ static RpcSsnData* RpcSsnDataNew(Packet* p)
 {
     RpcFlowData* fd = new RpcFlowData;
     RpcSsnData* rsdata = &fd->session;
+    rsdata->owner_flow = p->flow;
     rsdata->active = 1;
 
     p->flow->set_flow_data(fd);

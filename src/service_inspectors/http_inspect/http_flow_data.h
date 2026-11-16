@@ -58,10 +58,9 @@ public:
 
     // infractions[0/1] and events[0/1] are allocated for the whole object
     // lifetime, so they are part of the fixed footprint the store accounts
-    // on attach/detach. Transient reassembly buffers (section/partial/
-    // partial_detect) are not tracked. The only dynamic HTTP footprint
-    // currently pushed via owner_flow is decompression state (see
-    // http_compress_stream.cc).
+    // on attach/detach. Reassembly buffers (section/partial/partial_detect)
+    // and decompression state (http_compress_stream.cc) are pushed via
+    // owner_flow while this object owns them.
     FLOW_DATA_SIZE_OF_EXTRA(HttpFlowData,
         2 * sizeof(HttpInfractions) + 2 * sizeof(HttpEventGen))
 
@@ -107,6 +106,29 @@ private:
     void trailer_prep(HttpCommon::SourceId source_id);
     void garbage_collect();
 
+    // size_field records the charged size
+    uint8_t* new_buf(uint32_t& size_field, uint32_t size)
+    {
+        uint8_t* const buf = new uint8_t[size];
+        size_field = size;
+        if (owner_flow)
+            owner_flow->add_mem(size);
+        return buf;
+    }
+    void free_buf(uint8_t*& buf, uint32_t size)
+    {
+        if (buf == nullptr)
+            return;
+        release(size);
+        delete[] buf;
+        buf = nullptr;
+    }
+    void release(uint32_t size)
+    {
+        if (owner_flow)
+            owner_flow->sub_mem(size);
+    }
+
     // 0 element refers to client request, 1 element refers to server response
 
     // *** StreamSplitter internal data - scan()
@@ -114,6 +136,7 @@ private:
 
     // *** StreamSplitter internal data - reassemble()
     uint8_t* section_buffer[2] = { nullptr, nullptr };
+    uint32_t section_buffer_size[2] = { 0, 0 };
     uint32_t section_offset[2] = { 0, 0 };
     uint32_t chunk_expected_length[2] = { 0, 0 };
     uint32_t running_total[2] = { 0, 0 };
@@ -122,6 +145,7 @@ private:
     uint32_t partial_raw_bytes[2] = { 0, 0 };
     uint8_t* partial_buffer[2] = { nullptr, nullptr };
     uint32_t partial_buffer_length[2] = { 0, 0 };
+    uint32_t partial_buffer_size[2] = { 0, 0 };
 
     // *** StreamSplitter internal data - scan() => reassemble()
     uint32_t num_excess[2] = { 0, 0 };

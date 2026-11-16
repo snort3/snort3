@@ -35,6 +35,8 @@ class HttpUnitTestSetup
 {
 public:
     static constexpr size_t MAX_ATTACHMENT_SIZE = HttpTransaction::MAX_ATTACHMENT_SIZE;
+    static size_t transaction_memory_usage_estimate()
+        { return HttpTransaction::transaction_memory_usage_estimate; }
 
     // Returns mutable fixture state to the tests.
     // cppcheck-suppress constParameterPointer

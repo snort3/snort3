@@ -204,7 +204,7 @@ void HttpMsgBody::clean_partial(uint32_t& partial_inspected_octets, uint32_t& pa
 
     if (session_data->detect_depth_remaining[source_id] > 0)
     {
-        delete[] partial_detect_buffer;
+        session_data->free_buf(partial_detect_buffer, partial_detect_length);
         const int32_t detect_length =
             (partial_js_detect_length <= session_data->detect_depth_remaining[source_id]) ?
             partial_js_detect_length : session_data->detect_depth_remaining[source_id];
@@ -426,7 +426,7 @@ void HttpMsgBody::analyze()
 
             detect_data.set(detect_length, js_norm_body.start());
 
-            delete[] partial_detect_buffer;
+            session_data->free_buf(partial_detect_buffer, partial_detect_length);
 
             if (session_data->partial_flush[source_id] == PF_NONE)
             {
@@ -435,12 +435,11 @@ void HttpMsgBody::analyze()
             }
             else
             {
-                Field* decompressed = (cumulative_data.length() > 0) ?
+                const Field* decompressed = (cumulative_data.length() > 0) ?
                     &cumulative_data : &decompressed_file_body;
-                uint8_t* const save_partial = new uint8_t[decompressed->length()];
-                memcpy(save_partial, decompressed->start(), decompressed->length());
-                partial_detect_buffer = save_partial;
-                partial_detect_length = decompressed->length();
+                partial_detect_buffer = session_data->new_buf(partial_detect_length,
+                    decompressed->length());
+                memcpy(partial_detect_buffer, decompressed->start(), decompressed->length());
                 partial_js_detect_length = js_norm_body.length();
             }
 

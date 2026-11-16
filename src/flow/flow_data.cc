@@ -36,10 +36,16 @@ unsigned FlowData::flow_data_id = 0;
 FlowDataStore::~FlowDataStore()
 { clear(); }
 
+// The pointer array is charged while the store holds flow data. clear() keeps
+// it for flow reuse, so an empty retained array is not counted.
+static size_t array_mem(const std::vector<FlowData*>& v)
+{ return v.capacity() * sizeof(FlowData*); }
+
 void FlowDataStore::set(FlowData* fd)
 {
     assert(fd);
     unsigned id = fd->get_id();
+    const size_t charged = flow_data.empty() ? 0 : array_mem(flow_data);
     if (flow_data.size() == flow_data.capacity())
         flow_data.reserve(flow_data.size() + FLOW_DATA_INCREMENTS);
     const auto lower = std::lower_bound(flow_data.begin(), flow_data.end(), id,
@@ -65,7 +71,7 @@ void FlowDataStore::set(FlowData* fd)
     // dynamic allocations, and account its fixed footprint here so the
     // contribution is symmetric with the sub_mem in erase()/clear().
     fd->set_flow(owner_flow);
-    owner_flow->add_mem(fd->size_of());
+    owner_flow->add_mem(fd->size_of() + array_mem(flow_data) - charged);
 }
 
 void FlowDataStore::erase(unsigned id)
@@ -78,6 +84,8 @@ void FlowDataStore::erase(unsigned id)
         FlowData* lower_fd = *lower;
         owner_flow->sub_mem(lower_fd->size_of());
         flow_data.erase(lower);
+        if (flow_data.empty())
+            owner_flow->sub_mem(array_mem(flow_data));
         delete lower_fd;
     }
 }
@@ -91,6 +99,8 @@ void FlowDataStore::clear()
         FlowData* fd = flow_data.back();
         flow_data.pop_back();
         owner_flow->sub_mem(fd->size_of());
+        if (flow_data.empty())
+            owner_flow->sub_mem(array_mem(flow_data));
         delete fd;
     }
 }

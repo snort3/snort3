@@ -241,7 +241,7 @@ bool FlowCache::release(Flow* flow, PruneReason reason, bool do_cleanup)
 {
     PolicySwitcher psw(flow);
 
-    // sample peak before flush(); restart() resets it on the prune path
+    // sample before flush(), which can free flow data
     const size_t mem_usage = flow->get_mem_usage();
     const PegCount peak = flow->get_peak_mem_usage();
 

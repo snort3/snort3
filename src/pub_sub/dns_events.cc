@@ -142,6 +142,12 @@ void DnsResponseDataEvents::clear_data()
     dns_fqdns.clear();
 }
 
+size_t DnsResponseDataEvents::container_mem_usage() const
+{
+    return dns_ips.capacity() * sizeof(DnsResponseIp) +
+        dns_fqdns.capacity() * sizeof(DnsResponseFqdn);
+}
+
 uint16_t DnsResponseEvent::get_trans_id() const
 {
     return session.hdr.id;

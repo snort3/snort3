@@ -202,6 +202,9 @@ public:
     FqdnTtl get_fqdn();
     void update_ttl(uint32_t ttl);
 
+    const DNSData* get_snapshot() const
+    { return dnsSessionData.get(); }
+
 private:
     const unsigned char* data = nullptr;
     uint16_t bytes_unused = 0;
@@ -235,6 +238,8 @@ struct DNSData
 
     bool publish_response() const;
     bool has_events() const;
+    size_t buffer_mem_usage() const;
+    size_t dynamic_mem_usage() const;
     static bool valid_dns(const DNSHdr&);
 
     static bool decode_rdata(const snort::Packet* p, const uint8_t* rr, const uint8_t* rdata,
@@ -273,6 +278,7 @@ public:
     FLOW_DATA_SIZE_OF(DnsFlowData)
     DnsFlowData();
     ~DnsFlowData() override;
+    void sync_mem();
 
     static void init()
     { inspector_id = snort::FlowData::create_flow_data_id(); }
@@ -280,6 +286,9 @@ public:
 public:
     static unsigned inspector_id;
     DNSData session;
+
+private:
+    size_t accounted_dynamic = 0;
 };
 
 // Flow data class for DNS over UDP
@@ -288,6 +297,7 @@ class DnsUdpFlowData : public snort::FlowData
 public:
     FLOW_DATA_SIZE_OF(DnsUdpFlowData)
     DnsUdpFlowData();
+    ~DnsUdpFlowData() override;
 
     static void init()
     { inspector_id = snort::FlowData::create_flow_data_id(); }

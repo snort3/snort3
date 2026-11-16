@@ -282,6 +282,8 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
     HttpModule::increment_peg_counts(PEG_REASSEMBLE);
 
     uint8_t*& buffer = session_data->section_buffer[source_id];
+    uint32_t& buffer_size = session_data->section_buffer_size[source_id];
+    uint32_t& partial_buffer_size = session_data->partial_buffer_size[source_id];
     if ( buffer == nullptr )
     {
         // Body sections need extra space to accommodate unzipping
@@ -289,18 +291,18 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
             if ( session_data->compress[source_id] != nullptr and partial_buffer != nullptr )
             {
                 buffer = partial_buffer;
+                buffer_size = partial_buffer_size;
                 session_data->section_offset[source_id] = partial_buffer_length;
 
                 partial_buffer = nullptr;
                 partial_buffer_length = 0;
             }
             else
-                buffer = new uint8_t[MAX_OCTETS];
+                buffer = session_data->new_buf(buffer_size, MAX_OCTETS);
         else
         {
-            uint32_t buffer_size = (total > 0) ? total : 1;
-            buffer_size += partial_buffer_length;
-            buffer = new uint8_t[buffer_size];
+            const uint32_t size = ((total > 0) ? total : 1) + partial_buffer_length;
+            buffer = session_data->new_buf(buffer_size, size);
         }
     }
 
@@ -309,9 +311,8 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
         assert(session_data->section_offset[source_id] == 0);
         memcpy(buffer, partial_buffer, partial_buffer_length);
         session_data->section_offset[source_id] = partial_buffer_length;
-        delete[] partial_buffer;
+        session_data->free_buf(partial_buffer, partial_buffer_size);
         partial_buffer_length = 0;
-        partial_buffer = nullptr;
     }
 
     if (session_data->section_type[source_id] != SEC_BODY_CHUNK)
@@ -341,10 +342,10 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
             if (session_data->section_offset[source_id] > 0)
             {
                 // Store the data from a partial flush for reuse
-                if ( is_body(session_data->section_type[source_id]) )
-                    partial_buffer = new uint8_t[MAX_OCTETS];
-                else
-                    partial_buffer = new uint8_t[session_data->section_offset[source_id]];
+                assert(partial_buffer == nullptr);
+                partial_buffer = session_data->new_buf(partial_buffer_size,
+                    is_body(session_data->section_type[source_id]) ? MAX_OCTETS :
+                    session_data->section_offset[source_id]);
 
                 memcpy(partial_buffer, buffer, session_data->section_offset[source_id]);
                 partial_buffer_length = session_data->section_offset[source_id];
@@ -358,6 +359,8 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
         http_buf.length = buf_size;
         session_data->octets_reassembled[source_id] = buf_size;
 
+        // Ownership of the buffer passes to the message section
+        session_data->release(buffer_size);
         buffer = nullptr;
         session_data->section_offset[source_id] = 0;
 

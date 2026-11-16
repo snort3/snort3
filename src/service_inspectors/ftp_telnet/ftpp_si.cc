@@ -428,6 +428,11 @@ FtpFlowData::FtpFlowData() : FlowData(inspector_id), session{}
 
 FtpFlowData::~FtpFlowData()
 {
+    if (owner_flow)
+    {
+        owner_flow->sub_mem(session.client.request.param_buffer.capacity() +
+            session.server.response.param_buffer.capacity());
+    }
     FTPFreesession(&session);
     assert(ftstats.concurrent_sessions > 0);
     ftstats.concurrent_sessions--;

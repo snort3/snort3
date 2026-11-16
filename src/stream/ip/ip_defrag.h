@@ -31,6 +31,7 @@ struct FragTracker;
 struct Fragment;
 namespace snort
 {
+class Flow;
 struct Packet;
 struct SnortConfig;
 }
@@ -57,7 +58,7 @@ private:
     int new_tracker(snort::Packet* p, FragTracker*);
 
     int add_frag_node(  // FIXIT-L too many args
-        FragTracker* ft, FragEngine*,
+        snort::Flow*, FragTracker* ft, FragEngine*,
         const uint8_t* fragStart, uint16_t fragLength,
         char lastfrag, uint16_t len,
         uint16_t slide, uint16_t trunc, uint16_t frag_offset,

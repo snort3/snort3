@@ -44,9 +44,24 @@ Dce2TcpFlowData::Dce2TcpFlowData() : FlowData(inspector_id)
 
 Dce2TcpFlowData::~Dce2TcpFlowData()
 {
+    if (owner_flow && accounted_co_seg_bytes)
+        owner_flow->sub_mem(accounted_co_seg_bytes);
     DCE2_CoCleanTracker(&dce2_tcp_session.co_tracker);
     assert(dce2_tcp_stats.concurrent_sessions > 0);
     dce2_tcp_stats.concurrent_sessions--;
+}
+
+void Dce2TcpFlowData::sync_mem()
+{
+    if (!owner_flow)
+        return;
+
+    const size_t now = dce2_tcp_session.retained_co_seg_bytes;
+    if (now > accounted_co_seg_bytes)
+        owner_flow->add_mem(now - accounted_co_seg_bytes);
+    else if (accounted_co_seg_bytes > now)
+        owner_flow->sub_mem(accounted_co_seg_bytes - now);
+    accounted_co_seg_bytes = now;
 }
 
 THREAD_LOCAL dce2TcpStats dce2_tcp_stats;
@@ -143,6 +158,18 @@ void Dce2Tcp::eval(Packet* p)
 
     assert(p->has_tcp_data());
     assert(p->flow);
+
+    struct FlowMemSync
+    {
+        Flow* const flow;
+        ~FlowMemSync()
+        {
+            auto* fd = static_cast<Dce2TcpFlowData*>(
+                flow->get_flow_data(Dce2TcpFlowData::inspector_id));
+            if (fd)
+                fd->sync_mem();
+        }
+    } flow_mem_sync { p->flow };
 
     reset_using_rpkt();
 

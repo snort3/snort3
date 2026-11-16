@@ -177,6 +177,30 @@ TEST(cl_cutter_decompression_test, mem_accounting_symmetry)
     CHECK_EQUAL(baseline, flow->get_mem_usage());
 }
 
+TEST(cl_cutter_decompression_test, partial_buffer_mem_accounting)
+{
+    auto* infractions = HttpUnitTestSetup::get_infractions(session_data, SRC_SERVER);
+    HttpEventGen events;
+
+    const size_t baseline = flow->get_mem_usage();
+
+    auto* compress_stream = HttpCompressStream::create(CMP_DEFLATE, params.decompression_param,
+        infractions, &events);
+    HttpUnitTestSetup::set_compress_stream(session_data, SRC_SERVER, compress_stream);
+
+    uint8_t scan_buf[scan_buf_size];
+    memcpy(scan_buf, deflate_compressed, deflate_compressed_size);
+
+    HttpBodyClCutter cutter(deflate_compressed_size, false, nullptr, session_data, SRC_SERVER);
+    cutter.cut(scan_buf, deflate_compressed_size, infractions, &events, deflate_compressed_size,
+        true, HX_BODY_NOT_COMPLETE);
+    CHECK_EQUAL(baseline + MAX_OCTETS, flow->get_mem_usage());
+
+    delete session_data;
+    session_data = nullptr;
+    CHECK_EQUAL(baseline, flow->get_mem_usage());
+}
+
 TEST(cl_cutter_decompression_test, long_body_deflate_overrun)
 {
     auto* infractions = HttpUnitTestSetup::get_infractions(session_data, SRC_SERVER);

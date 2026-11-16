@@ -59,6 +59,7 @@ public:
     { }
 
     virtual void init(bool server, snort::StreamSplitter* ss) = 0;
+    virtual size_t mem_size() const = 0;
     virtual int eval_flush_policy_on_ack(snort::Packet*) = 0;
     virtual int eval_flush_policy_on_data(snort::Packet*) = 0;
     virtual int eval_asymmetric_flush(snort::Packet*) = 0;
@@ -92,6 +93,9 @@ class TcpReassemblerIgnore : public TcpReassembler
 {
 public:
     TcpReassemblerIgnore(bool server);
+
+    size_t mem_size() const override
+    { return sizeof(*this); }
 
     void init(bool, snort::StreamSplitter*) override
     { }

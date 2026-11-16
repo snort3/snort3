@@ -1317,6 +1317,7 @@ void DCE2_SmbDataFree(DCE2_SmbSsnData* ssd)
         DCE2_SmbRequestTrackerDataFree(entry.second);
     }
     ssd->rtrackers_map.clear();
+    assert(ssd->tracker_extra_bytes == 0);
 
     if (ssd->cli_seg != nullptr)
     {
@@ -1340,8 +1341,64 @@ Dce2SmbFlowData::Dce2SmbFlowData() :   FlowData(inspector_id)
     dce2_smb_session_data = nullptr;
 }
 
+size_t Dce2SmbFlowData::size_of() const
+{
+    size_t bytes = sizeof(Dce2SmbFlowData);
+    if (DCE2_SMB_VERSION_1 == smb_version and dce2_smb_session_data)
+        bytes += sizeof(DCE2_SmbSsnData);
+    else if (DCE2_SMB_VERSION_2 == smb_version and dce2_smb_session_data)
+        bytes += sizeof(DCE2_Smb2SsnData);
+    return bytes;
+}
+
+// O(1) so the per-packet sync doesn't scale with open handles: heap file and
+// request trackers come from the map sizes, owned extras from
+// tracker_extra_bytes, and out-of-order chunks are only ever queued on the
+// file API tracker. The segmentation buffers hold an incomplete SMB message
+// between packets.
+size_t Dce2SmbFlowData::dynamic_mem_usage() const
+{
+    if (smb_version != DCE2_SMB_VERSION_1 || !dce2_smb_session_data)
+        return 0;
+
+    using Ftrackers = decltype(DCE2_SmbSsnData::ftrackers);
+    using Rtrackers = decltype(DCE2_SmbSsnData::rtrackers_map);
+    const auto* ssd = static_cast<const DCE2_SmbSsnData*>(dce2_smb_session_data);
+    size_t bytes = ssd->retained_writex_bytes + ssd->retained_co_seg_bytes +
+        ssd->tracker_extra_bytes + DCE2_BufferMemUsage(ssd->cli_seg) +
+        DCE2_BufferMemUsage(ssd->srv_seg) + ssd->ftrackers.bucket_count() * sizeof(void*) +
+        ssd->ftrackers.size() *
+            (sizeof(void*) + sizeof(Ftrackers::value_type) + sizeof(DCE2_SmbFileTracker)) +
+        ssd->rtrackers_map.bucket_count() * sizeof(void*) +
+        ssd->rtrackers_map.size() *
+            (sizeof(void*) + sizeof(Rtrackers::value_type) + sizeof(DCE2_SmbRequestTracker));
+
+    const DCE2_SmbFileTracker* ft = ssd->fapi_ftracker;
+    if (ft and !ft->is_ipc and ft->ff_file_chunks)
+    {
+        bytes += sizeof(DCE2_List) + ft->ff_bytes_queued +
+            ft->ff_file_chunks->num_nodes * (sizeof(DCE2_SmbFileChunk) + sizeof(DCE2_ListNode));
+    }
+    return bytes;
+}
+
+void Dce2SmbFlowData::sync_mem()
+{
+    if (!owner_flow)
+        return;
+
+    const size_t now = dynamic_mem_usage();
+    if (now > accounted_dynamic)
+        owner_flow->add_mem(now - accounted_dynamic);
+    else if (accounted_dynamic > now)
+        owner_flow->sub_mem(accounted_dynamic - now);
+    accounted_dynamic = now;
+}
+
 Dce2SmbFlowData::~Dce2SmbFlowData()
 {
+    if (owner_flow)
+        owner_flow->sub_mem(accounted_dynamic);
     if (DCE2_SMB_VERSION_1 == smb_version)
     {
         DCE2_SmbDataFree((DCE2_SmbSsnData*)dce2_smb_session_data);

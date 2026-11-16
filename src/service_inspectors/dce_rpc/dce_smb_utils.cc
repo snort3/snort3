@@ -277,6 +277,7 @@ DCE2_SmbRequestTracker* DCE2_SmbNewRequestTracker(DCE2_SmbSsnData* ssd,
     rtracker->mid = (int)mid;
     rtracker->seq = ssd->next_rtracker_seq++;
     memset(&rtracker->ttracker, 0, sizeof(rtracker->ttracker));
+    rtracker->ttracker.mem_owner = &ssd->tracker_extra_bytes;
     rtracker->ftracker = nullptr;
     rtracker->sequential_only = false;
 
@@ -349,6 +350,7 @@ DCE2_Ret DCE2_SmbInitFileTracker(DCE2_SmbSsnData* ssd,
     ftracker->fid_v1 = fid;
     ftracker->is_ipc = is_ipc;
     ftracker->is_smb2 = false;
+    ftracker->extra_owner = &ssd->tracker_extra_bytes;
     ftracker->file_name = nullptr;
     ftracker->file_name_size = 0;
     ftracker->file_name_unicode = false;
@@ -362,6 +364,7 @@ DCE2_Ret DCE2_SmbInitFileTracker(DCE2_SmbSsnData* ssd,
         DCE2_CoConfigureTracker(co_tracker, &ssd->retained_co_seg_bytes,
             DCE2_CO_SEGMENTATION_RETAIN_LIMIT);
         ftracker->fp_co_tracker = co_tracker;
+        DCE2_SmbChargeTracker(ftracker, sizeof(DCE2_CoTracker));
         ftracker->fp_byte_mode = false;
         ftracker->fp_used = false;
         ftracker->fp_writex_raw = nullptr;
@@ -525,6 +528,7 @@ void DCE2_SmbCleanFileTracker(DCE2_SmbFileTracker* ftracker)
     ftracker->fid_v1 = DCE2_SENTINEL;
     if (ftracker->file_name != nullptr)
     {
+        DCE2_SmbReleaseTracker(ftracker, ftracker->file_name_size);
         snort_free((void*)ftracker->file_name);
         ftracker->file_name = nullptr;
         ftracker->file_name_size = 0;
@@ -549,6 +553,7 @@ void DCE2_SmbCleanFileTracker(DCE2_SmbFileTracker* ftracker)
 
         if (ftracker->fp_co_tracker != nullptr)
         {
+            DCE2_SmbReleaseTracker(ftracker, sizeof(DCE2_CoTracker));
             DCE2_CoCleanTracker(ftracker->fp_co_tracker);
             snort_free((void*)ftracker->fp_co_tracker);
             ftracker->fp_co_tracker = nullptr;
@@ -601,11 +606,8 @@ void DCE2_SmbCleanTransactionTracker(DCE2_SmbTransactionTracker* ttracker)
         return;
     }
 
-    if (ttracker->dbuf != nullptr)
-        DCE2_BufferDestroy(ttracker->dbuf);
-
-    if (ttracker->pbuf != nullptr)
-        DCE2_BufferDestroy(ttracker->pbuf);
+    DCE2_SmbFreeTransBuffer(ttracker, ttracker->dbuf);
+    DCE2_SmbFreeTransBuffer(ttracker, ttracker->pbuf);
 
     memset(ttracker, 0, sizeof(*ttracker));
 }
@@ -614,6 +616,8 @@ void DCE2_SmbFreeRequestTrackerFileName(DCE2_SmbRequestTracker* rtracker)
 {
     if (rtracker == nullptr)
         return;
+
+    DCE2_SmbReleaseRequestName(rtracker);
 
     if (rtracker->file_name != nullptr)
     {
@@ -641,12 +645,13 @@ void DCE2_SmbCleanRequestTracker(DCE2_SmbRequestTracker* rtracker)
     rtracker->ftracker = nullptr;
     rtracker->sequential_only = false;
 
+    // before clearing the transaction tracker, which holds the name's owner
+    DCE2_SmbFreeRequestTrackerFileName(rtracker);
+
     DCE2_SmbCleanTransactionTracker(&rtracker->ttracker);
 
     DCE2_QueueDestroy(rtracker->ft_queue);
     rtracker->ft_queue = nullptr;
-
-    DCE2_SmbFreeRequestTrackerFileName(rtracker);
 }
 
 void DCE2_SmbRemoveRequestTracker(DCE2_SmbSsnData* ssd,
@@ -1933,8 +1938,10 @@ static void DCE2_SmbSetNewFileAPIFileTracker(DCE2_SmbSsnData* ssd)
 void DCE2_Update_Ftracker_from_ReqTracker(DCE2_SmbFileTracker* ftracker,
     DCE2_SmbRequestTracker* cur_rtracker)
 {
+    DCE2_SmbReleaseRequestName(cur_rtracker);
     ftracker->file_name = cur_rtracker->file_name;
     ftracker->file_name_size = ftracker->file_name ? cur_rtracker->file_name_size : 0;
+    DCE2_SmbChargeTracker(ftracker, ftracker->file_name_size);
     ftracker->file_name_unicode = ftracker->file_name && cur_rtracker->file_name_unicode;
     ftracker->file_name_hash = ftracker->file_name_size ?
         str_to_hash((const uint8_t*)ftracker->file_name, ftracker->file_name_size) : 0;
@@ -2021,5 +2028,24 @@ TEST_CASE("SMB DELETE skips missing and oversized filenames", "[dce_smb]")
     file.file_name_unicode = true;
     file.file_name_size = 1;
     CHECK(DCE2_SmbBuildDeletePdu(&file) == 0);
+}
+
+TEST_CASE("SMB request cleanup releases a pending file name", "[dce_smb]")
+{
+    size_t session_bytes = 0;
+    DCE2_SmbRequestTracker request{};
+    request.mid = 1;
+    request.ttracker.mem_owner = &session_bytes;
+
+    const uint8_t name[] = { 'A', '.', 'T', 'X', 'T', 0 };
+    request.file_name = DCE2_SmbGetFileName(name, sizeof(name), false, &request.file_name_size);
+    REQUIRE(request.file_name != nullptr);
+    DCE2_SmbChargeRequestName(&request);
+    CHECK(session_bytes == request.file_name_size);
+
+    // an unanswered open: the name must be released before the owner is cleared
+    DCE2_SmbCleanRequestTracker(&request);
+    CHECK(request.file_name == nullptr);
+    CHECK(session_bytes == 0);
 }
 #endif

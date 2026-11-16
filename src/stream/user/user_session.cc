@@ -125,7 +125,7 @@ UserTracker::UserTracker()
 { init(); }
 
 UserTracker::~UserTracker()
-{ term(); }
+{ term(nullptr); }
 
 void UserTracker::init()
 {
@@ -134,7 +134,7 @@ void UserTracker::init()
     total = 0;
 }
 
-void UserTracker::term()
+void UserTracker::term(Flow* flow)
 {
     if ( splitter )
     {
@@ -143,7 +143,11 @@ void UserTracker::term()
     }
 
     for ( auto* p : seg_list )
+    {
+        if (flow)
+            flow->sub_mem(p->mem_size());
         snort_free(p);
+    }
 
     seg_list.clear();
 }
@@ -246,6 +250,7 @@ void UserTracker::flush(Packet* p, unsigned flush_amt, uint32_t flags)
         if ( bytes_copied == us->get_len() )
         {
             seg_list.pop_front();
+            p->flow->sub_mem(us->mem_size());
             UserSegment::term(us);
         }
         else
@@ -298,6 +303,7 @@ void UserTracker::add_data(Packet* p)
     {
         UserSegment* us = UserSegment::init(p->data+avail, p->dsize-avail);
         seg_list.emplace_back(us);
+        p->flow->add_mem(us->mem_size());
     }
     total += p->dsize;
     process(p);
@@ -438,6 +444,8 @@ UserSession::UserSession(Flow* f) : Session(f)
 
 UserSession::~UserSession()
 {
+    client.term(flow);
+    server.term(flow);
     if (flow)
         flow->sub_mem(sizeof(*this));
 }
@@ -460,8 +468,8 @@ bool UserSession::setup(Packet* p)
 
 void UserSession::clear()
 {
-    client.term();
-    server.term();
+    client.term(flow);
+    server.term(flow);
 }
 
 void UserSession::set_splitter(bool c2s, StreamSplitter* ss)

@@ -71,6 +71,9 @@ HttpMsgSection::HttpMsgSection(const uint8_t* buffer, const uint16_t buf_size,
     assert((source_id == SRC_CLIENT) || (source_id == SRC_SERVER));
     assert(transaction != nullptr);
 
+    if (buf_owner)
+        track_mem(buf_size);
+
     if (flow->stream_intf)
     {
         flow->stream_intf->set_hi_msg_section(flow, this);
@@ -159,6 +162,7 @@ const Field& HttpMsgSection::classic_normalize(const Field& raw, Field& norm,
         return norm;
     }
     UriNormalizer::classic_normalize(raw, norm, do_path, uri_param);
+    track_mem(raw.length() + UriNormalizer::URI_NORM_EXPANSION);
     return norm;
 }
 

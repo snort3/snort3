@@ -98,6 +98,8 @@ TcpSession::TcpSession(Flow* f)
 TcpSession::~TcpSession()
 {
     clear_session(true, false, false);
+    client.release_helper_mem();
+    server.release_helper_mem();
     if (flow)
         flow->sub_mem(sizeof(*this));
 }
@@ -345,6 +347,8 @@ void TcpSession::set_os_policy()
 
     client.seglist.init(this, &client, client_overlap_policy);
     server.seglist.init(this, &server, server_overlap_policy);
+    client.sync_helper_mem();
+    server.sync_helper_mem();
 }
 
 // FIXIT-M this is no longer called (but should be)

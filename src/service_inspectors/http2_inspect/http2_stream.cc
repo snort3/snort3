@@ -35,16 +35,31 @@ using namespace snort;
 using namespace HttpCommon;
 using namespace Http2Enums;
 
+// streams live in a std::list<Http2Stream>: the stream plus the node's prev/next links
+static constexpr size_t HTTP2_STREAM_NODE_MEM =
+    sizeof(Http2Stream) + 2 * sizeof(void*);
+
 Http2Stream::Http2Stream(uint32_t stream_id_, Http2FlowData* session_data_) :
     stream_id(stream_id_),
     session_data(session_data_)
 {
+    session_data->flow->add_mem(HTTP2_STREAM_NODE_MEM);
 }
 
 Http2Stream::~Http2Stream()
 {
+    session_data->flow->sub_mem(HTTP2_STREAM_NODE_MEM);
     delete current_frame;
+    delete_hi_flow_data();
+}
+
+void Http2Stream::delete_hi_flow_data()
+{
+    if (hi_flow_data == nullptr)
+        return;
+    session_data->flow->sub_mem(hi_flow_data->size_of());
     delete hi_flow_data;
+    hi_flow_data = nullptr;
 }
 
 void Http2Stream::eval_frame(const uint8_t* header_buffer, uint32_t header_len,
@@ -73,11 +88,7 @@ void Http2Stream::check_and_cleanup_completed()
 {
     if ((state[SRC_CLIENT] >= STREAM_COMPLETE) && (state[SRC_SERVER] >= STREAM_COMPLETE))
     {
-        if (hi_flow_data != nullptr)
-        {
-            delete hi_flow_data;
-            hi_flow_data = nullptr;
-        }
+        delete_hi_flow_data();
         session_data->delete_stream = true;
     }
 }
@@ -107,6 +118,9 @@ void Http2Stream::set_hi_flow_data(HttpFlowData* flow_data)
 {
     assert(hi_flow_data == nullptr);
     hi_flow_data = flow_data;
+    // Owned by the stream rather than the flow's FlowDataStore, so charged here
+    if (hi_flow_data)
+        session_data->flow->add_mem(hi_flow_data->size_of());
 }
 
 const Field& Http2Stream::get_buf(unsigned id)

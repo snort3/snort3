@@ -208,11 +208,24 @@ TEST_GROUP(appid_http_session)
     void teardown() override
     {
         delete appidDebug;
+        mock_hsession->clear_all_fields();
         delete mock_hsession;
         delete session;
         AppIdPegCounts::cleanup_pegs();
     }
 };
+
+TEST(appid_http_session, metadata_updates_flow_memory)
+{
+    const size_t baseline = flow.get_mem_usage();
+    AppidChangeBits change_bits;
+
+    mock_hsession->set_field(REQ_BODY_FID, new std::string(2048, 'a'), change_bits);
+    CHECK(flow.get_mem_usage() > baseline + 2048);
+
+    mock_hsession->clear_all_fields();
+    CHECK_EQUAL(baseline, flow.get_mem_usage());
+}
 
 TEST(appid_http_session, http_field_ids_enum_order)
 {

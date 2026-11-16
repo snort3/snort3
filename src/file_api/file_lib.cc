@@ -983,11 +983,17 @@ bool FileContext::process(Packet* p, const uint8_t* file_data, int data_size,
     return true;
 }
 
+void FileContext::init_segments(Flow* owner)
+{
+    if (!file_segments)
+        file_segments = new FileSegments(this, owner);
+}
+
 bool FileContext::process(Packet* p, const uint8_t* file_data, int data_size,
     uint64_t offset, FilePolicyBase* policy, FilePosition position)
 {
     if (!file_segments)
-        file_segments = new FileSegments(this);
+        file_segments = new FileSegments(this, nullptr);
     return file_segments->process(p, file_data, data_size, offset, policy, position);
 }
 

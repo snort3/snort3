@@ -35,6 +35,10 @@ add_cpputest( pub_sub_ssh_events_test
     SOURCES
         ../ssh_events.cc
 )
+add_cpputest( pub_sub_dns_events_test
+    SOURCES
+        ../dns_events.cc
+)
 
 add_cpputest( pub_sub_http_transaction_end_event_test
     SOURCES

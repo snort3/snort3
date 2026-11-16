@@ -228,6 +228,7 @@ public:
         {
             msg.header_name_id = new HeaderId[1];
             msg.header_value = new Field[1];
+            msg.track_mem(sizeof(HeaderId) + sizeof(Field));
         }
         msg.header_name_id[0] = HEAD_CONTENT_DISPOSITION;
         msg.header_value[0].reset();
@@ -240,6 +241,28 @@ public:
     static uint64_t get_cd_scan_visits(const HttpMsgHeadShared& msg)
     {
         return msg.cd_scan_visits;
+    }
+
+    // Lines are laid out back to back in buf, each followed by a two-octet separator
+    static void set_header_lines(HttpMsgHeadShared& msg, const uint8_t* buf,
+        const int32_t* lengths, const HeaderId* ids, int count)
+    {
+        msg.header_line = new Field[count];
+        msg.header_name_id = new HeaderId[count];
+        int32_t offset = 0;
+        for (int k = 0; k < count; k++)
+        {
+            msg.header_line[k].set(lengths[k], buf + offset);
+            msg.header_name_id[k] = ids[k];
+            msg.headers_present[ids[k]] = true;
+            offset += lengths[k] + 2;
+        }
+        msg.num_headers = count;
+    }
+
+    static const Field& get_classic_raw_header(HttpMsgHeadShared& msg)
+    {
+        return msg.get_classic_raw_header();
     }
 };
 
@@ -532,6 +555,24 @@ TEST(content_disposition_scan, real_world_parameter_separators)
         if (filename.length() > 0)
             MEMCMP_EQUAL(test_case.expected_filename, filename.start(), filename.length());
     }
+}
+
+TEST_GROUP_BASE(section_mem_tracking, HttpMsgHeadFixture) { };
+
+TEST(section_mem_tracking, classic_raw_header_with_cookie)
+{
+    const uint8_t buf[] = "Host: a\r\nCookie: b\r\nAccept: c";
+    const int32_t lengths[] = { 7, 9, 9 };
+    const HeaderId ids[] = { HEAD_HOST, HEAD_COOKIE, HEAD_ACCEPT };
+    HttpMsgHeadSharedTestPeer::set_header_lines(*msg, buf, lengths, ids, 3);
+
+    const size_t baseline = flow->get_mem_usage();
+    HttpMsgHeadSharedTestPeer::get_classic_raw_header(*msg);
+    CHECK_EQUAL(baseline + 18, flow->get_mem_usage());
+
+    delete msg;
+    msg = nullptr;
+    CHECK_EQUAL(baseline, flow->get_mem_usage());
 }
 
 int main(int argc, char** argv)

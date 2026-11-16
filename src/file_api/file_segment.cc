@@ -29,6 +29,7 @@
 #include "file_module.h"
 
 #include "detection/detection_engine.h"
+#include "flow/flow.h"
 
 using namespace snort;
 
@@ -38,7 +39,17 @@ FileSegment::~FileSegment ()
         delete data;
 }
 
-FileSegments::FileSegments (FileContext* ctx)
+// a queued piece: the node plus its copy of the out-of-order data
+static size_t segment_mem(const FileSegment* seg)
+{
+    // short pieces live inside the string object itself
+    static const size_t inline_capacity = std::string().capacity();
+    const size_t capacity = seg->data->capacity();
+    const size_t heap = (capacity > inline_capacity) ? capacity + 1 : 0;
+    return sizeof(FileSegment) + sizeof(std::string) + heap;
+}
+
+FileSegments::FileSegments (FileContext* ctx, Flow* f) : flow(f)
 {
     head = nullptr;
     tail = nullptr;
@@ -59,12 +70,19 @@ void FileSegments::clear()
     {
         FileSegment* previous_segment = current_segment;
         current_segment = current_segment->next;
-        delete previous_segment;
+        free_segment(previous_segment);
     }
 
     head = nullptr;
     tail = nullptr;
     current_offset = 0;
+}
+
+void FileSegments::free_segment(FileSegment* seg)
+{
+    if (flow)
+        flow->sub_mem(segment_mem(seg));
+    delete seg;
 }
 
 // Update the segment list based on new data
@@ -75,6 +93,8 @@ void FileSegments::add(Packet* p, const uint8_t* file_data, int64_t data_size, u
         FileSegment* new_segment = new FileSegment();
         new_segment->offset = offset;
         new_segment->data = new std::string((const char*)file_data, data_size);
+        if (flow)
+            flow->add_mem(segment_mem(new_segment));
         FILE_DEBUG(file_trace , DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL,
             p, "Adding segment, offset : %u data_size : %" PRId64 "\n",
             new_segment->offset, data_size);
@@ -203,6 +223,8 @@ void FileSegments::insert_segment(Packet* p, const uint8_t* file_data, int64_t d
     FileSegment* new_segment = new FileSegment();
     new_segment->offset = offset;
     new_segment->data = new std::string((const char*)file_data, data_size);
+    if (flow)
+        flow->add_mem(segment_mem(new_segment));
 
     FILE_DEBUG(file_trace , DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL,
         p, "Adding offset : %" PRIu64 " data_size : %" PRId64 "\n", offset,
@@ -288,7 +310,7 @@ int FileSegments::process_all(Packet* p, FilePolicyBase* policy)
             head->prev = nullptr;
         else
             tail = nullptr;
-        delete(current_segment);
+        free_segment(current_segment);
         current_segment = head;
     }
 
@@ -352,4 +374,5 @@ int FileSegments::process(Packet* p, const uint8_t* file_data, uint64_t data_siz
 
     return ret;
 }
+
 

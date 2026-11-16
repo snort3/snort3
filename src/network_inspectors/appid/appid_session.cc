@@ -216,13 +216,18 @@ AppIdSession::~AppIdSession()
     service_candidates.clear();
     client_candidates.clear();
 
+    // The API can move into FlowStash and outlive this object. Reconcile its
+    // tracked children while the AppIdSession still has a valid Flow, then
+    // detach the API from this soon-to-be-deleted session.
+    if (flow)
+        flow->sub_mem(api.dynamic_mem_usage());
+    api.asd = nullptr;
+
     // If api was not stored in the stash, delete it. An example would be when an appid future
     // session is created, but it doesn't get attached to a snort flow (because the packets for the
     // future session were never received by snort), api object is not stored in the stash.
     if (!api.flags.stored_in_stash)
         delete &api;
-    else
-        api.asd = nullptr;
 
     inspector.rem_ref();
 }
@@ -794,6 +799,8 @@ bool AppIdSession::is_midstream_svc_taking_too_much_time() const
 
 void AppIdSession::delete_session_data()
 {
+    if (flow)
+        flow->sub_mem(api.dynamic_mem_usage());
     api.service.reset();
     api.client.reset();
     api.payload.reset();
@@ -1181,11 +1188,13 @@ AppIdHttpSession* AppIdSession::create_http_session(int64_t stream_id)
     {
         APPID_LOG(SAFE_CURRENT_PACKET, TRACE_DEBUG_LEVEL, "Max HTTP sessions reached (%d), deleting oldest session\n", pkt_thread_odp_ctxt->max_http_streams_per_flow);
         auto oldest = api.hsessions.begin();
+        flow->sub_mem((*oldest)->memory_usage());
         api.hsessions.erase(oldest);
     }
     auto hsession = std::make_unique<AppIdHttpSession>(*this, stream_id);
     auto tmp_hsession = hsession.get();
     api.hsessions.push_back(std::move(hsession));
+    flow->add_mem(tmp_hsession->memory_usage());
     return tmp_hsession;
 }
 
@@ -1226,6 +1235,8 @@ AppIdHttpSession *AppIdSession::get_current_http_session() const
 
 void AppIdSession::delete_all_http_sessions()
 {
+    if (flow)
+        flow->sub_mem(api.http_sessions_mem_usage());
     api.delete_all_http_sessions();
 }
 
@@ -1236,6 +1247,7 @@ AppIdDnsSession* AppIdSession::create_dns_session()
         while (api.dsessions.size() >= pkt_thread_odp_ctxt->max_http_streams_per_flow)
         {
             auto oldest = api.dsessions.begin();
+            flow->sub_mem(oldest->second->memory_usage());
             delete oldest->second;
             api.dsessions.erase(oldest);
         }
@@ -1243,14 +1255,21 @@ AppIdDnsSession* AppIdSession::create_dns_session()
         flow->stream_intf->get_stream_id(flow, stream_id);
         auto insert_result = api.dsessions.try_emplace(stream_id, nullptr);
         if (insert_result.second)
+        {
             insert_result.first->second = new AppIdDnsSession();
+            flow->add_mem(sizeof(AppIdDnsSession));
+        }
         return insert_result.first->second;
     }
     else
     {
         if (api.dsession)
+        {
+            flow->sub_mem(api.dsession->memory_usage());
             delete api.dsession;
+        }
         api.dsession = new AppIdDnsSession();
+        flow->add_mem(sizeof(AppIdDnsSession));
         return api.dsession;
     }
 }
@@ -1568,6 +1587,7 @@ void AppIdSession::handle_http2_stream_end_event(const int64_t stream_id)
         if ((*it)->get_httpx_stream_id() == stream_id)
         {
             APPID_LOG(SAFE_CURRENT_PACKET, TRACE_DEBUG_LEVEL, "HTTP2 stream ended, deleting HTTP session for stream: %ld\n", stream_id);
+            flow->sub_mem((*it)->memory_usage());
             api.hsessions.erase(it);
             break;
         }
@@ -1577,6 +1597,7 @@ void AppIdSession::handle_http2_stream_end_event(const int64_t stream_id)
     if (dns_session != api.dsessions.end())
     {
         APPID_LOG(SAFE_CURRENT_PACKET, TRACE_DEBUG_LEVEL, "HTTP2 stream ended, deleting DNS session for stream: %ld\n", stream_id);
+        flow->sub_mem(dns_session->second->memory_usage());
         delete dns_session->second;
         api.dsessions.erase(dns_session);
     }

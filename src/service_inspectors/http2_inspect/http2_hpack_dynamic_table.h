@@ -30,11 +30,18 @@
 struct HpackTableEntry;
 class Http2FlowData;
 
+namespace snort
+{
+class Flow;
+}
+
 class HpackDynamicTable
 {
 public:
     // FIXIT-P This array can be optimized to start smaller and grow on demand
-    HpackDynamicTable() : circular_buf(ARRAY_CAPACITY, nullptr) {}
+    explicit HpackDynamicTable(const Http2FlowData* sd = nullptr);
+    HpackDynamicTable(const HpackDynamicTable&) = delete;
+    HpackDynamicTable& operator=(const HpackDynamicTable&) = delete;
     ~HpackDynamicTable();
     const HpackTableEntry* get_entry(uint32_t index) const;
     bool add_entry(const Field& name, const Field& value);
@@ -54,6 +61,7 @@ private:
     uint32_t start = 0;
     uint32_t num_entries = 0;
     uint32_t rfc_table_size = 0;
+    snort::Flow* const flow;
     std::vector<HpackTableEntry*> circular_buf;
 
     void prune_to_size(uint32_t new_max_size);

@@ -246,6 +246,16 @@ TEST(http_transaction_test, simple_transaction)
     CHECK(trans == HttpTransaction::attach_my_transaction(flow_data, SRC_SERVER, flow));
 }
 
+TEST(http_transaction_test, transaction_updates_flow_memory)
+{
+    const size_t baseline = flow->get_mem_usage();
+    const HttpTransaction* trans = attach_transaction();
+
+    CHECK(trans != nullptr);
+    CHECK_EQUAL(baseline + HttpUnitTestSetup::transaction_memory_usage_estimate(),
+        flow->get_mem_usage());
+}
+
 TEST(http_transaction_test, orphan_response)
 {
     // Response message without a request
