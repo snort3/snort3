@@ -21,6 +21,7 @@
 #define HTTP_MSG_HEAD_SHARED_H
 
 #include <bitset>
+#include <string>
 
 #include "http_common.h"
 #include "http_enum.h"
@@ -44,6 +45,7 @@ public:
     const Field& get_header_value_raw(HttpEnums::HeaderId header_id) const;
     const Field& get_all_header_values_raw(HttpEnums::HeaderId header_id);
     const Field& get_header_value_norm(HttpEnums::HeaderId header_id);
+    const Field& get_first_repeated_header_name() const override;
     int get_header_count(HttpEnums::HeaderId header_id) const;
     uint32_t get_length() const override
     // +4 to account for \r\n\r\n at the end of the section that was removed by the splitter
@@ -114,7 +116,7 @@ private:
         bool& unsafe_value);
     void parse_header_lines();
     void create_norm_head_list();
-    void derive_header_name_id(int index);
+    void derive_header_name_id(int index, std::string& lower_name);
     const Field& get_classic_raw_header();
 
     void raise_malformed_header(const Field& malformed_line);
@@ -132,6 +134,8 @@ private:
     NormalizedHeader* norm_heads = nullptr;
 
     std::bitset<MAX> headers_present = 0;
+    // Index into header_name for the first repeated configured header in this section.
+    int32_t first_repeated_header_index = HttpCommon::STAT_NOT_PRESENT;
 
     void extract_filename_from_content_disposition();
     Field content_disposition_filename;

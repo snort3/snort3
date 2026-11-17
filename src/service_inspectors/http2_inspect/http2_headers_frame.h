@@ -50,5 +50,6 @@ protected:
     Field http1_header;                 // finalized headers to be passed to http_inspect
     Http2HpackDecoder* hpack_decoder;
     uint8_t hpack_headers_offset = 0;
+    HttpCommon::HXHeaderInfo hx_header_info{};
 };
 #endif

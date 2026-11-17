@@ -168,6 +168,13 @@ HttpMsgSection::HttpMsgSection(const uint8_t* buffer, const uint16_t buf_size,
 void HttpMsgSection::clear(){}
 bool HttpMsgSection::run_detection(snort::Packet*) { return false; }
 void HttpMsgHeadShared::analyze() {}
+const Field& HttpMsgHeadShared::get_first_repeated_header_name() const
+{
+    if (first_repeated_header_index >= 0)
+        return header_name[first_repeated_header_index];
+
+    return Field::FIELD_NULL;
+}
 
 THREAD_LOCAL PegCount HttpModule::peg_counts[PEG_COUNT_MAX] = { };
 

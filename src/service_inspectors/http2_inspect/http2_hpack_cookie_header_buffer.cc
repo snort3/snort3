@@ -31,6 +31,7 @@ void Http2CookieHeaderBuffer::append_value(const uint8_t* start, int32_t length)
     // quoting (RFC 6265) for specifics to cookies.
     if ( !buffer.empty() )
     {
+        repeated_fields = true;
         buffer += "; ";
     }
     else

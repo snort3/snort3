@@ -49,6 +49,8 @@ public:
     bool decode_headers(const uint8_t* encoded_headers, const uint32_t encoded_headers_length,
          Http2StartLine* start_line, bool trailers);
     void set_decoded_headers(Field&);
+    bool has_repeated_cookie() const
+    { return repeated_cookie; }
     bool are_pseudo_headers_allowed() { return pseudo_headers_allowed; }
     void settings_table_size_update(const uint32_t size);
     void cleanup();
@@ -89,6 +91,7 @@ private:
 private:
     Http2StartLine* start_line = nullptr;
     bool pseudo_headers_allowed = false;
+    bool repeated_cookie = false;
     uint8_t* decoded_headers = nullptr; // working buffer to store decoded headers
     Http2FlowData* session_data;
     Http2EventGen* const events;

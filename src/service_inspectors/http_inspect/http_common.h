@@ -59,6 +59,7 @@
     "detail_119_300",             \
     "detail_119_301",             \
     "detail_119_302",             \
+    "detail_119_303",             \
     "detail_119_304",             \
     "detail_119_305",             \
     "detail_119_306",             \
@@ -87,6 +88,12 @@ inline bool is_body(SectionType st)
 // Caters to all extended versions of HTTP, i.e. HTTP/2, HTTP/3
 enum HXBodyState { HX_BODY_NOT_COMPLETE, HX_BODY_LAST_SEG, HX_BODY_COMPLETE,
     HX_BODY_COMPLETE_EXPECT_TRAILERS, HX_BODY_NO_BODY };
+
+// Facts lost when HTTP/X header fields are translated to HTTP/1 form.
+struct HXHeaderInfo
+{
+    bool cookie_fields_merged = false;
+};
 
 enum
 {

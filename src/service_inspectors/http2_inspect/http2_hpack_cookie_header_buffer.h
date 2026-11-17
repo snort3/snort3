@@ -36,6 +36,8 @@ public:
         const uint32_t decoded_header_length, const uint32_t decoded_header_capacity,
         uint32_t& bytes_written, Http2Infractions* const infractions);
     bool has_headers() const;
+    bool has_repeated_fields() const
+    { return repeated_fields; }
 
     static bool is_cookie(const uint8_t* start, int32_t length)
     {
@@ -45,6 +47,7 @@ public:
 
 private:
     std::string buffer;
+    bool repeated_fields = false;
 
     static const uint32_t initial_buffer_size = 1024;
     static const uint8_t* cookie_key;

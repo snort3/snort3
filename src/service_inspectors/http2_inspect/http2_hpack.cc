@@ -390,6 +390,7 @@ bool Http2HpackDecoder::decode_headers(const uint8_t* encoded_headers,
     const uint32_t encoded_headers_length,
     Http2StartLine *start_line_generator, bool trailers)
 {
+    repeated_cookie = false;
     uint32_t total_bytes_consumed = 0;
     uint32_t line_bytes_consumed = 0;
     uint32_t line_bytes_written = 0;
@@ -438,6 +439,7 @@ bool Http2HpackDecoder::decode_headers(const uint8_t* encoded_headers,
         decoded_headers_size += line_bytes_written;
     }
 
+    repeated_cookie = success and cookie_buffer.has_repeated_fields();
     return success;
 }
 
@@ -465,6 +467,7 @@ void Http2HpackDecoder::set_decoded_headers(Field& http1_header)
     // The headers frame object now owns this buffer
     decoded_headers = nullptr;
     decoded_headers_size = 0;
+    repeated_cookie = false;
 }
 
 void Http2HpackDecoder::cleanup()
@@ -472,4 +475,5 @@ void Http2HpackDecoder::cleanup()
     delete[] decoded_headers;
     decoded_headers = nullptr;
     decoded_headers_size = 0;
+    repeated_cookie = false;
 }

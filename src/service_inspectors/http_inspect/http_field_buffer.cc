@@ -723,6 +723,26 @@ static void compute_detail_119_302(const HttpBufferSource&, HttpTmpBufferCache& 
         reinterpret_cast<const uint8_t*>(slot.text.c_str()));
 }
 
+static void compute_detail_119_303(const HttpBufferSource& src, HttpTmpBufferCache&,
+    HttpTmpBuffer& slot, const HttpBufferInfo&)
+{
+    // EVENT_REPEATED_HEADERS
+    // Repeated Header: XXX
+    const Field& header_name = src.section->get_first_repeated_header_name();
+
+    if (header_name.length() > 0)
+    {
+        slot.text = "Repeated Header: ";
+        append_escaped(slot.text, header_name.start(),
+            header_name.length(), MAX_FIELD_NAME_LENGTH);
+    }
+    else
+        slot.text = "No repeated header found";
+
+    slot.field.set(static_cast<int32_t>(slot.text.length()),
+        reinterpret_cast<const uint8_t*>(slot.text.c_str()));
+}
+
 static void compute_detail_119_304(const HttpBufferSource&, HttpTmpBufferCache& tmp_cache,
     HttpTmpBuffer& slot, const HttpBufferInfo&)
 {
@@ -848,6 +868,7 @@ static const TmpBufferDescriptor tmp_buffer_desc[HTTP_TMP_BUFFER_CNT] =
     { compute_detail_119_300,       true  }, // DETAIL_119_300
     { compute_detail_119_301,       false }, // DETAIL_119_301
     { compute_detail_119_302,       false }, // DETAIL_119_302
+    { compute_detail_119_303,       false }, // DETAIL_119_303
     { compute_detail_119_304,       false }, // DETAIL_119_304
     { compute_detail_119_305,       false }, // DETAIL_119_305
     { compute_detail_119_306,       false }, // DETAIL_119_306

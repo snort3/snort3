@@ -92,9 +92,13 @@ bool HttpMsgSection::run_detection(snort::Packet*) { return true; }
 
 HttpTransaction*HttpTransaction::attach_my_transaction(HttpFlowData*, HttpCommon::SourceId, snort::Flow*)
     { return nullptr; }
+
+const Field Field::FIELD_NULL { STAT_NO_SOURCE };
+
 Field::Field(int32_t data_length, const uint8_t* data_start, bool own_the_buffer_) :
     strt(data_start), len(data_length), own_the_buffer(own_the_buffer_)
 {}
+
 void Field::set(int32_t data_length, const uint8_t* data_start, bool own_the_buffer_)
 {
     assert(len == STAT_NOT_COMPUTE);

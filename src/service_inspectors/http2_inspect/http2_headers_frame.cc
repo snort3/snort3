@@ -68,6 +68,7 @@ bool Http2HeadersFrame::decode_headers(Http2StartLine* start_line_generator, boo
             return false;
         }
     }
+    hx_header_info.cookie_fields_merged = hpack_decoder->has_repeated_cookie();
     hpack_decoder->set_decoded_headers(http1_header);
     return true;
 }
@@ -127,7 +128,9 @@ void Http2HeadersFrame::process_decoded_headers(const HttpFlowData* http_flow, S
 
     // http_inspect eval() of headers
     {
+        stream->get_hi_flow_data()->set_hx_header_info(hx_header_info);
         session_data->hi->eval(p, hi_source_id, stream_buf.data, stream_buf.length);
+        stream->get_hi_flow_data()->set_hx_header_info({});
 
         if (http_flow->get_type_expected(hi_source_id) == SEC_ABORT)
         {

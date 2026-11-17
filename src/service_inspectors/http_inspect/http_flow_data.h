@@ -95,6 +95,16 @@ public:
     void set_hx_body_state(HttpCommon::SourceId source_id, HttpCommon::HXBodyState state)
     { hx_body_state[source_id] = state; }
 
+    void set_hx_header_info(const HttpCommon::HXHeaderInfo& info)
+    { hx_header_info = info; }
+
+    HttpCommon::HXHeaderInfo take_hx_header_info()
+    {
+        const auto info = hx_header_info;
+        hx_header_info = {};
+        return info;
+    }
+
     int64_t get_hx_stream_id() const;
     bool is_for_httpx() const { return for_httpx; }
 
@@ -245,6 +255,7 @@ private:
 
     // *** HTTP/X handling
     bool for_httpx = false;
+    HttpCommon::HXHeaderInfo hx_header_info{};
     int64_t hx_stream_id = -1;
     HttpCommon::HXBodyState hx_body_state[2] = { HttpCommon::HX_BODY_NOT_COMPLETE,
         HttpCommon::HX_BODY_NOT_COMPLETE };

@@ -108,6 +108,21 @@ static std::string GetXFFHeaders(const StrCode *header_list)
     return hdr_list;
 }
 
+static std::string GetRepeatedHeaders(
+    const std::set<std::string, std::less<>>& headers)
+{
+    std::string result;
+
+    for (const auto& header : headers)
+    {
+        if (!result.empty())
+            result += ' ';
+        result += header;
+    }
+
+    return result;
+}
+
 HttpInspect::HttpInspect(const HttpParaList* params_) :
     params(params_),
     xtra_trueip_id(Stream::reg_xtra_data_cb(get_xtra_trueip)),
@@ -208,6 +223,7 @@ void HttpInspect::show(const SnortConfig*) const
     auto bad_chars = GetBadChars(params->uri_param.bad_characters);
     auto denied_metacharacters = GetBadChars(params->denied_metacharacters);
     auto xff_headers = GetXFFHeaders(params->xff_headers);
+    auto repeated_headers = GetRepeatedHeaders(params->repeated_headers);
 
     ConfigLogger::log_limit("request_depth", params->request_depth, -1);
     ConfigLogger::log_limit("response_depth", params->response_depth, -1);
@@ -239,6 +255,7 @@ void HttpInspect::show(const SnortConfig*) const
     ConfigLogger::log_flag("plus_to_space", params->uri_param.plus_to_space);
     ConfigLogger::log_flag("simplify_path", params->uri_param.simplify_path);
     ConfigLogger::log_value("xff_headers", xff_headers.c_str());
+    ConfigLogger::log_value("repeated_headers", repeated_headers.c_str());
     ConfigLogger::log_flag("request_body_app_detection", params->publish_request_body);
     ConfigLogger::log_limit("max_expansion_ratio",
         params->decompression_param.max_expansion_ratio, -1);

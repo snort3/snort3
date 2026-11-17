@@ -198,6 +198,8 @@ HttpTransaction* HttpTransaction::attach_my_transaction(HttpFlowData* session_da
               session_data->transaction[SRC_SERVER]->has_flag(TransactionFlag::TF_SECOND_RESPONSE_EXPECTED))
     {
         session_data->transaction[SRC_SERVER]->clear_flag(TransactionFlag::TF_SECOND_RESPONSE_EXPECTED);
+        session_data->transaction[SRC_SERVER]->clear_flag(
+            TransactionFlag::TF_REPEATED_HEADER_VIOLATION_SERVER);
         session_data->transaction[SRC_SERVER]->archive_status(
             session_data->transaction[SRC_SERVER]->status);
         session_data->transaction[SRC_SERVER]->status = nullptr;
@@ -372,6 +374,17 @@ void HttpTransaction::set_body(HttpMsgBody* latest_body)
 HttpInfractions* HttpTransaction::get_infractions(SourceId source_id)
 {
     return infractions[source_id];
+}
+
+bool HttpTransaction::record_first_repeated_header_violation(SourceId source_id)
+{
+    const TransactionFlag flag = get_repeated_header_violation_flag(source_id);
+
+    if (has_flag(flag))
+        return false;
+
+    set_flag(flag);
+    return true;
 }
 
 void HttpTransaction::set_one_hundred_response()

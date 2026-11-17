@@ -140,6 +140,9 @@ public:
     // any custom headers mapped with the their respective Header IDs.
     StrCode header_list[HttpEnums::HEAD__MAX_VALUE + HttpEnums::MAX_CUSTOM_HEADERS + 1] = {};
 
+    // Lowercase names matched independently of the numeric HeaderId table.
+    std::set<std::string, std::less<>> repeated_headers;
+
     std::set<std::string> allowed_methods;
     std::set<std::string> disallowed_methods;
 

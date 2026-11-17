@@ -180,6 +180,9 @@ const Parameter HttpModule::http_params[] =
     { "max_expansion_ratio", Parameter::PT_INT, "-1:65535", "100",
       "maximum allowed output/input ratio per single decompress (-1 no limit)" },
 
+    { "repeated_headers", Parameter::PT_STRING, nullptr, nullptr,
+      "specifies HTTP header fields that must not be repeated within a request or response" },
+
 #ifdef HAVE_BROTLI
     { "decompress_brotli", Parameter::PT_BOOL, nullptr, "false",
       "enable brotli decompression" },
@@ -478,6 +481,16 @@ bool HttpModule::set(const char*, Value& val, SnortConfig*)
     else if (val.is("max_expansion_ratio"))
     {
         params->decompression_param.max_expansion_ratio = val.get_int32();
+    }
+    else if (val.is("repeated_headers"))
+    {
+        params->repeated_headers.clear();
+        val.lower();
+        val.set_first_token();
+
+        std::string header;
+        while (val.get_next_token(header))
+            params->repeated_headers.insert(header);
     }
 
 #ifdef HAVE_BROTLI

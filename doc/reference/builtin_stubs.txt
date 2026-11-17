@@ -1330,6 +1330,11 @@ The length of a single header field value exceeds the configured
 maximum_header_value_length. Cookie and Set-Cookie header values are not
 checked.
 
+119:303
+
+A message contains multiple instances of a header field whose name is listed in
+repeated_headers.
+
 119:304
 
 An HTTP request or response header contains a name byte outside the HTTP token character

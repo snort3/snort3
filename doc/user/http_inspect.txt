@@ -137,6 +137,42 @@ If configured for
 HTTP inspector will raise 119:287 for POST and RED, 119:31 for BLUE, and
 no alert 119:31 will be raised for RED.
 
+===== repeated_headers
+
+When this option is set, HTTP inspector will check request and response headers
+for repeated header fields from the configured list. Header fields that are not
+listed in repeated_headers are not checked by this option. A configured header
+that appears zero or one time does not raise an alert. For HTTP/1.x, HTTP
+inspector raises at most one 119:303 alert in each direction of a connection.
+For HTTP/2 and HTTP/3, alert suppression is scoped independently to each stream
+and direction.
+
+Configure a whitespace-separated list of standard or custom header names.
+Matching is case-insensitive, and duplicate names in the configuration are
+ignored. For example:
+
+    repeated_headers = "connection content-length content-type cookie host transfer-encoding"
+
+HTTP inspector will raise 119:303 when any of those header fields appears more
+than once in a request or response and an alert has not already been raised for
+that connection or stream direction. The message detail reports the name of the
+first configured header found to repeat in the inspected header section.
+Independently of alert suppression, the repeated_hdr_violations peg count
+increments at most once for each request or response containing a violation.
+If repeated_headers is unset or empty, this check is not performed.
+Trailer fields are not checked by this option.
+
+For HTTP/1.x, partial header inspection is cumulative: newly received header
+fragments are combined with previously received data from the same header
+section, and the accumulated headers are inspected again. Repeated header fields
+can therefore be detected across fragments of the same HTTP message.
+
+For HTTP/2, this check accounts for multiple original Cookie fields merged into a
+single field by HPACK. This also applies when the original fields have empty
+values. A single Cookie field containing multiple cookie pairs is not repeated.
+The merged Cookie field appears after other decoded fields, so another configured
+header found to repeat earlier in that order takes precedence in the message detail.
+
 ===== script_detection
 
 Script detection is a feature that enables Snort to more quickly detect and

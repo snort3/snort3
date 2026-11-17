@@ -23,6 +23,8 @@
 
 #include "http_msg_head_shared.h"
 
+#include <unordered_set>
+
 #include "hash/hash_key_operations.h"
 
 #include "http_cache_data.h"
@@ -101,10 +103,27 @@ void HttpMsgHeadShared::create_norm_head_list()
     // header names into numeric IDs and creates a linked list of all the different headers that
     // are present in the message along with the number of times each one appears.
     const int32_t max_value_length = params->maximum_header_value_length;
+    const auto hx_info = session_data->is_for_httpx() ?
+        session_data->take_hx_header_info() : HXHeaderInfo{};
+    const bool check_repeats = get_inspection_section() == PS_HEADER and
+        !params->repeated_headers.empty();
+    std::unordered_set<const std::string*> repeated_headers_seen;
+    std::string lower_name;
 
     for (int j=0; j < num_headers; j++)
     {
-        derive_header_name_id(j);
+        derive_header_name_id(j, lower_name);
+
+        if (check_repeats and first_repeated_header_index < 0)
+        {
+            const auto it = params->repeated_headers.find(lower_name);
+            if (it != params->repeated_headers.end() and
+                (!repeated_headers_seen.insert(&*it).second or
+                 (header_name_id[j] == HEAD_COOKIE and hx_info.cookie_fields_merged)))
+            {
+                first_repeated_header_index = j;
+            }
+        }
 
         if (max_value_length > 0 and get_inspection_section() == PS_HEADER and
             header_value[j].length() > max_value_length and
@@ -352,8 +371,9 @@ void HttpMsgHeadShared::parse_header_lines()
     }
 }
 
-void HttpMsgHeadShared::derive_header_name_id(int index)
+void HttpMsgHeadShared::derive_header_name_id(int index, std::string& lower_name)
 {
+    lower_name.clear();
     const int32_t length = header_name[index].length();
     const uint8_t* buffer = header_name[index].start();
 
@@ -364,14 +384,12 @@ void HttpMsgHeadShared::derive_header_name_id(int index)
     }
 
     // Normalize header field name to lower case and remove LWS for matching purposes
-    int32_t lower_length = 0;
-    uint8_t* lower_name = new uint8_t[length];
     bool unsafe_name = false;
     for (int32_t k=0; k < length; k++)
     {
         if (!is_sp_tab_cr_lf[buffer[k]])
         {
-            lower_name[lower_length++] = ((buffer[k] < 'A') || (buffer[k] > 'Z')) ?
+            lower_name += ((buffer[k] < 'A') || (buffer[k] > 'Z')) ?
                 buffer[k] : buffer[k] - ('A' - 'a');
             if (!is_print_char[buffer[k]])
             {
@@ -388,8 +406,9 @@ void HttpMsgHeadShared::derive_header_name_id(int index)
         if (!token_char[buffer[k]])
             unsafe_name = true;
     }
-    header_name_id[index] = (HeaderId)str_to_code(lower_name, lower_length, params->header_list);
-    delete[] lower_name;
+    header_name_id[index] = (HeaderId)str_to_code(
+        reinterpret_cast<const uint8_t*>(lower_name.data()),
+        static_cast<int32_t>(lower_name.length()), params->header_list);
 
     if (unsafe_name)
         raise_unsafe_header(header_line[index]);
@@ -611,6 +630,14 @@ void HttpMsgHeadShared::raise_max_header_value_length(int32_t value_length,
     HttpModule::increment_peg_counts(PEG_MAX_HEADER_VALUE_EXCEEDED);
 
     create_event(EVENT_MAX_HEADER_VALUE_LENGTH);
+}
+
+const Field& HttpMsgHeadShared::get_first_repeated_header_name() const
+{
+    if (first_repeated_header_index >= 0)
+        return header_name[first_repeated_header_index];
+
+    return Field::FIELD_NULL;
 }
 
 #if defined(REG_TEST) || defined(UNIT_TEST)

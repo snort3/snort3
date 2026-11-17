@@ -44,6 +44,8 @@ public:
     virtual ~HttpMsgSection() { if (tracked_mem) flow->sub_mem(tracked_mem); }
     virtual snort::PduSection get_inspection_section() const
         { return snort::PS_NONE; }
+    virtual const Field& get_first_repeated_header_name() const
+        { return Field::FIELD_NULL; }
     virtual bool detection_required() const = 0;
     HttpCommon::SourceId get_source_id() const { return source_id; }
     HttpTransaction* get_transaction() const { return transaction; }

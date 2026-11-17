@@ -395,6 +395,18 @@ void HttpMsgHeader::gen_events()
         }
     }
 
+    if (!params->repeated_headers.empty())
+    {
+        const Field& repeated_header = get_first_repeated_header_name();
+
+        if (repeated_header.length() > 0)
+        {
+            if (transaction->record_first_repeated_header_violation(source_id))
+                HttpModule::increment_peg_counts(PEG_REPEATED_HEADER_VIOLATIONS);
+            create_event(EVENT_REPEATED_HEADERS);
+        }
+    }
+
     // Content-Transfer-Encoding is a MIME header not sanctioned by HTTP. Which may not prevent
     // some clients from recognizing it and applying a decoding that Snort does not expect.
     if (get_header_count(HEAD_CONTENT_TRANSFER_ENCODING) > 0)

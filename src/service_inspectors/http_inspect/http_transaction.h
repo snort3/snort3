@@ -90,6 +90,8 @@ public:
     { return pending_size_report and pending_size_report->has_299; }
     uint32_t get_pending_length_299() const { return pending_size_report->length_299; }
 
+    bool record_first_repeated_header_violation(HttpCommon::SourceId);
+
     void set_one_hundred_response();
     bool final_response() const
     { return !has_flag(TransactionFlag::TF_SECOND_RESPONSE_EXPECTED); }
@@ -173,6 +175,8 @@ private:
 
         TF_PUBLISH_BODY_CLIENT = 1 << 5,
         TF_PUBLISH_BODY_SERVER = 1 << 6,
+        TF_REPEATED_HEADER_VIOLATION_CLIENT = 1 << 7,
+        TF_REPEATED_HEADER_VIOLATION_SERVER = 1 << 8,
     };
 
     static constexpr TransactionFlag get_publish_body_flag(HttpCommon::SourceId source_id)
@@ -180,6 +184,14 @@ private:
         return (source_id == HttpCommon::SRC_CLIENT) ?
             TransactionFlag::TF_PUBLISH_BODY_CLIENT :
             TransactionFlag::TF_PUBLISH_BODY_SERVER;
+    }
+
+    static constexpr TransactionFlag get_repeated_header_violation_flag(
+        HttpCommon::SourceId source_id)
+    {
+        return (source_id == HttpCommon::SRC_CLIENT) ?
+            TransactionFlag::TF_REPEATED_HEADER_VIOLATION_CLIENT :
+            TransactionFlag::TF_REPEATED_HEADER_VIOLATION_SERVER;
     }
 
     static constexpr uint16_t to_mask(TransactionFlag flag)
