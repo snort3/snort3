@@ -145,7 +145,10 @@ void FlowControl::relink_uni(Flow* flow)
 void FlowControl::release_flow(const FlowKey* key)
 {
     if ( auto flow = cache->find(key) )
+    {
+        flow->ssn_state.session_flags &= ~SSNFLAG_KEEP_FLOW;
         cache->release(flow, PruneReason::HA);
+    }
 }
 
 bool FlowControl::move_to_allowlist(Flow* f)

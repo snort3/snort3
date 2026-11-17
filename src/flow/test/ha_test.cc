@@ -129,7 +129,11 @@ public:
         mock().setData("stream_consume_size", (int)size);
 
         if (!flow && mock().getData("stream_consume_creates_flow").getIntValue())
+        {
             flow = &s_created_flow;
+            if (mock().getData("stream_consume_created_keep_flow").getIntValue())
+                flow->ssn_state.session_flags |= SSNFLAG_KEEP_FLOW;
+        }
 
         for ( uint8_t i = 0; i < 10; i++ )
         {
@@ -222,9 +226,12 @@ void Stream::delete_flow(const FlowKey* flowkey)
         memcpy(s_flowkey, flowkey, sizeof(*s_flowkey));
 }
 
-void Stream::delete_flow(Flow*, PruneReason)
+// cppcheck-suppress constParameterPointer ; signature must match Stream::delete_flow(Flow*, PruneReason)
+void Stream::delete_flow(Flow* flow, PruneReason)
 {
     mock().actualCall("delete_flow_by_flow");
+    mock().setData("deleted_flow_keep_flow",
+        (flow and (flow->ssn_state.session_flags & SSNFLAG_KEEP_FLOW)) ? 1 : 0);
 }
 
 namespace snort
@@ -449,11 +456,14 @@ TEST_GROUP(high_availability_test)
         mock().setData("stream_update_required", false);
         mock().setData("other_update_required", false);
         mock().setData("stream_consume_creates_flow", 0);
+        mock().setData("stream_consume_created_keep_flow", 0);
+        mock().setData("deleted_flow_keep_flow", 0);
         mock().setDataObject("s_handler", "SCProcessMsgFunc", &handler);
         mock().setDataObject("s_side_channel", "SideChannel", &side_channel);
         mock().setDataObject("flowkey", "FlowKey", &s_flow_key);
         ha_state = new FlowHAState;
         s_flow.ha_state = ha_state;
+        s_created_flow.ssn_state.session_flags = 0;
         flow_key = {};
         s_flow.key = &flow_key;
         mock().setDataObject("flow", "Flow", &s_flow);
@@ -480,6 +490,25 @@ TEST_GROUP(high_availability_test)
         HighAvailabilityManager::thread_init();
         s_ha_client = new StreamHAClient;
         s_other_ha_client = new OtherHAClient;
+    }
+
+    void expect_keep_flow_rollback()
+    {
+        mock().setDataObject("flow", "Flow", nullptr);
+        mock().setData("stream_consume_creates_flow", 1);
+        mock().setData("stream_consume_created_keep_flow", 1);
+        mock().expectNCalls(1, "get_flow");
+        mock().expectNCalls(1, "consume");
+        mock().expectNCalls(1, "delete_flow_by_flow");
+    }
+
+    void check_keep_flow_rollback(Flow* flow)
+    {
+        POINTERS_EQUAL(nullptr, flow);
+        mock().checkExpectations();
+        CHECK((s_created_flow.ssn_state.session_flags & SSNFLAG_KEEP_FLOW) == 0);
+        CHECK_EQUAL(0,
+            mock().getData("deleted_flow_keep_flow").getIntValue());
     }
 
     void teardown() override
@@ -723,6 +752,25 @@ TEST(high_availability_test, consume_error_client_consume_creates_then_fails)
     mock().checkExpectations();
     CHECK(ha_stats.update_msgs_consumed == 0);
     CHECK(ha_stats.client_consume_errors == 1);
+}
+
+TEST(high_availability_test, consume_error_created_keep_flow_then_unknown_client)
+{
+    struct __attribute__((__packed__))
+    {
+        HAClientHeader schdr = { 1, 10 };  // stream client (index 1)
+        // cppcheck-suppress unusedStructMember ; retained for binary fixture layout
+        uint8_t scmsg[10] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        HAClientHeader badhdr = { 0x42, 0 };
+    } input;
+    HAMessage msg(reinterpret_cast<uint8_t*>(&input), sizeof(input));
+    FlowKey key{};
+
+    expect_keep_flow_rollback();
+
+    check_keep_flow_rollback(consume_ha_update_message(msg, key, &s_pkt));
+    CHECK(ha_stats.unknown_client_idx == 1);
+    CHECK(ha_stats.update_msgs_consumed == 0);
 }
 
 // A non-session client must not be consumed first when no local flow exists.

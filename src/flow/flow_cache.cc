@@ -131,6 +131,9 @@ Flow* FlowCache::find(const FlowKey* key)
 // always prepend
 void FlowCache::link_uni(Flow* flow)
 {
+    if ( flow->next or flow->prev )
+        return;
+
     if ( flow->key->pkt_type == PktType::IP )
     {
         debug_logf(stream_trace, TRACE_FLOW, nullptr,
@@ -149,9 +152,6 @@ void FlowCache::link_uni(Flow* flow)
 
 void FlowCache::relink_uni(Flow* flow)
 {
-    if ( flow->next or flow->prev )
-        return;
-
     link_uni(flow);
 }
 
@@ -180,8 +180,6 @@ void FlowCache::unlink_uni(Flow* flow)
 
 Flow* FlowCache::allocate(const FlowKey* key)
 {
-    // This is called by packet processing and HA consume. This method is only called after a
-    // failed attempt to find a flow with this key.
     time_t timestamp = packet_time();
 
 #ifdef ALLOWLIST_MOVE_ON_EXCESS

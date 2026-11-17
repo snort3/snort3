@@ -136,6 +136,39 @@ TEST(stream_ha_consume, imported_unblock_is_reconciled)
     flow.ha_state = nullptr;
 }
 
+TEST(stream_ha_consume, imported_keep_flow_is_stripped)
+{
+    Flow flow;
+
+    CHECK_TRUE(consume_imported_state(flow, SSNFLAG_SEEN_CLIENT | SSNFLAG_KEEP_FLOW));
+
+    CHECK((flow.ssn_state.session_flags & SSNFLAG_KEEP_FLOW) == 0);
+    CHECK((test_candidacy_flags_on_entry & SSNFLAG_KEEP_FLOW) == 0);
+
+    delete flow.ha_state;
+    flow.ha_state = nullptr;
+}
+
+TEST(stream_ha_consume, produced_keep_flow_is_stripped)
+{
+    Flow flow;
+    FlowKey key { };
+    key.pkt_type = PktType::TCP;
+    flow.key = &key;
+    flow.ssn_state.session_flags = SSNFLAG_SEEN_CLIENT | SSNFLAG_KEEP_FLOW;
+
+    uint8_t buffer[sizeof(SessionHAContent)] = { };
+    HAMessage msg(buffer, sizeof(buffer));
+    StreamHAClient client;
+
+    CHECK_TRUE(client.produce(flow, msg));
+    SessionHAContent hac { };
+    memcpy(&hac, buffer, sizeof(hac));
+
+    CHECK((hac.ssn_state.session_flags & SSNFLAG_KEEP_FLOW) == 0);
+    CHECK((flow.ssn_state.session_flags & SSNFLAG_KEEP_FLOW) != 0);
+}
+
 // A valid (non-null) key must clear the null guard without hitting the debug
 // assert; no ProtocolHA is registered in this test binary, so consume()
 // legitimately returns false when it fails to create a flow, not the guard.

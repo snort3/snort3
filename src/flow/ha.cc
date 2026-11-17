@@ -433,7 +433,10 @@ static void consume_ha_delete_message(HAMessage&, const FlowKey& key)
 static Flow* reject_update(bool no_flow_found, Flow* flow)
 {
     if (no_flow_found && flow)
+    {
+        flow->ssn_state.session_flags &= ~SSNFLAG_KEEP_FLOW;
         Stream::delete_flow(flow, PruneReason::NONE);
+    }
     return nullptr;
 }
 

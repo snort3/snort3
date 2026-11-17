@@ -41,7 +41,8 @@ StreamHAClient::StreamHAClient()
 
 // HA Session flags helper macros
 #define HA_IGNORED_SESSION_FLAGS \
-    (SSNFLAG_COUNTED_INITIALIZE | SSNFLAG_COUNTED_ESTABLISH | SSNFLAG_COUNTED_CLOSING)
+    (SSNFLAG_COUNTED_INITIALIZE | SSNFLAG_COUNTED_ESTABLISH | SSNFLAG_COUNTED_CLOSING | \
+    SSNFLAG_KEEP_FLOW)
 #define HA_CRITICAL_SESSION_FLAGS \
     (SSNFLAG_DROP_CLIENT | SSNFLAG_DROP_SERVER | SSNFLAG_RESET)
 #define HA_TCP_MAJOR_SESSION_FLAGS \
@@ -138,7 +139,7 @@ bool StreamHAClient::consume(Flow*& flow, const FlowKey* key, HAMessage& msg, ui
     const uint32_t prev_session_flags = flow->ssn_state.session_flags;
 
     flow->ssn_state = hac.ssn_state;
-    flow->ssn_state.session_flags &= ~SSNFLAG_ESTABLISHED;  // clear flag for tcp established event to be generated
+    flow->ssn_state.session_flags &= ~(SSNFLAG_ESTABLISHED | HA_IGNORED_SESSION_FLAGS);
     flow->flow_state = hac.flow_state;
 
     // Flows created before HA became active have a null ha_state (see

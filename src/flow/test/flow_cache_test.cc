@@ -629,6 +629,26 @@ TEST(flow_prune, relink_uni_restores_candidacy_once)
     delete cache;
 }
 
+TEST(flow_prune, release_by_key_force_removes_keep_flow_without_block)
+{
+    FlowCacheConfig fcg;
+    fcg.max_flows = 1;
+    FlowControl flow_control(fcg);
+
+    FlowKey flow_key = make_tcp_key(1000);
+    Flow* flow = flow_control.new_flow(&flow_key);
+
+    CHECK(flow != nullptr);
+    CHECK_FALSE(flow->was_blocked());
+    flow->ssn_state.session_flags |= SSNFLAG_KEEP_FLOW;
+
+    flow_control.release_flow(&flow_key);
+
+    CHECK(flow_control.find_flow(&flow_key) == nullptr);
+
+    flow_control.purge_flows();
+}
+
 // delete_active_flows() frees the flow itself, so the reset() that relinks it
 // must happen before the final unlink, not after
 TEST(flow_prune, delete_flows_unlinks_a_candidate_restored_by_reset)
