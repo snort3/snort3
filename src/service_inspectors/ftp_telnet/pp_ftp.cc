@@ -1854,6 +1854,20 @@ int check_ftp(FTP_SESSION* ftpssn, Packet* p, int iMode)
                     iRet = FTPP_ALERT;
                 }
 
+                /* RFC 959 sec 3.4 / RFC 8054: ftp_data does not decode
+                 * non-stream transmission modes (B, C, Z), so any accepted
+                 * MODE other than 'S' hides the file from file_data, file
+                 * type, signature and file_policy. Raise an event so an
+                 * inline policy can drop the request. */
+                if ((req->cmd_size == 4) and
+                    (strncasecmp(req->cmd_begin, "MODE", 4) == 0) and
+                    req->param_begin and (req->param_size > 0))
+                {
+                    unsigned char mode = toupper(static_cast<unsigned char>(req->param_begin[0]));
+                    if (mode != 'S')
+                        DetectionEngine::queue_event(GID_FTP, FTP_NONSTREAM_MODE);
+                }
+
                 if (CmdConf->data_chan_cmd)
                 {
                     ftpssn->data_chan_state |= DATA_CHAN_PASV_CMD_ISSUED;

@@ -218,6 +218,8 @@ FtpCmd::FtpCmd(const std::string& key, const std::string& fmt, int num)
     "evasive (incomplete) TELNET cmd on FTP command channel"
 #define FTP_ABORTED_SESSION_STR                  \
     "FTP session aborted as server response invalid"
+#define FTP_NONSTREAM_MODE_STR                   \
+    "FTP non-stream transmission mode; data channel content not inspected"
 
 
 //-------------------------------------------------------------------------
@@ -320,6 +322,7 @@ static const RuleMap ftp_server_rules[] =
     { FTP_BOUNCE, FTP_BOUNCE_STR },
     { FTP_EVASIVE_TELNET_CMD, FTP_EVASIVE_TELNET_CMD_STR },
     { FTP_ABORTED_SESSION, FTP_ABORTED_SESSION_STR },
+    { FTP_NONSTREAM_MODE, FTP_NONSTREAM_MODE_STR },
 
     { 0, nullptr }
 };
