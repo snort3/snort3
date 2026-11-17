@@ -52,6 +52,12 @@ using namespace snort;
 #define SSLPP_ENCRYPTED_FLAGS2 \
     (SSL_HS_SDONE_FLAG | SSL_CHANGE_CIPHER_FLAG | \
     SSL_CAPP_FLAG | SSL_SAPP_FLAG)
+// TLS 1.3 never sends a cleartext ServerHelloDone or ClientKeyExchange (the
+// entire post-ServerHello handshake is encrypted), so SSLPP_ENCRYPTED_FLAGS
+// and SSLPP_ENCRYPTED_FLAGS2 above can never be satisfied for this version.
+#define SSLPP_ENCRYPTED_FLAGS_TLS13 \
+    (SSL_CAPP_FLAG | SSL_SAPP_FLAG)
+#define SSL_TLS1_3_VERSION 0x0304
 
 THREAD_LOCAL ProfileStats sslPerfStats;
 THREAD_LOCAL SslStats sslstats;
@@ -215,7 +221,8 @@ static void SSL_UpdateCounts(const uint32_t new_flags)
         sslstats.capp++;
 }
 
-static inline bool SSLPP_is_encrypted(const SSL_PROTO_CONF* config, uint32_t ssl_flags, Packet* packet)
+static inline bool SSLPP_is_encrypted(const SSL_PROTO_CONF* config, uint32_t ssl_flags, Packet* packet,
+    int32_t selected_tls_version)
 {
     if (config->trustservers)
     {
@@ -225,8 +232,15 @@ static inline bool SSLPP_is_encrypted(const SSL_PROTO_CONF* config, uint32_t ssl
 
     if (SSL_IS_CLEAN(ssl_flags))
     {
-        if (((ssl_flags & SSLPP_ENCRYPTED_FLAGS) == SSLPP_ENCRYPTED_FLAGS) ||
-            ((ssl_flags & SSLPP_ENCRYPTED_FLAGS2) == SSLPP_ENCRYPTED_FLAGS2))
+        bool hs_complete;
+
+        if (selected_tls_version == SSL_TLS1_3_VERSION)
+            hs_complete = (ssl_flags & SSLPP_ENCRYPTED_FLAGS_TLS13) == SSLPP_ENCRYPTED_FLAGS_TLS13;
+        else
+            hs_complete = ((ssl_flags & SSLPP_ENCRYPTED_FLAGS) == SSLPP_ENCRYPTED_FLAGS) ||
+                ((ssl_flags & SSLPP_ENCRYPTED_FLAGS2) == SSLPP_ENCRYPTED_FLAGS2);
+
+        if (hs_complete)
         {
             sslstats.completed_hs++;
             return true;
@@ -292,9 +306,9 @@ static inline uint32_t SSLPP_process_hs(uint32_t ssl_flags, uint32_t new_flags)
 }
 
 static inline uint32_t SSLPP_process_app(const SSL_PROTO_CONF* config, uint32_t ssn_flags, uint32_t
-    new_flags, Packet* packet)
+    new_flags, Packet* packet, int32_t selected_tls_version)
 {
-    if (SSLPP_is_encrypted(config, ssn_flags | new_flags, packet) )
+    if (SSLPP_is_encrypted(config, ssn_flags | new_flags, packet, selected_tls_version) )
     {
         ssn_flags |= SSL_ENCRYPTED_FLAG;
 
@@ -394,7 +408,19 @@ static void snort_ssl(const SSL_PROTO_CONF* config, Packet* p, Ssl* inspector)
     uint32_t info_flags = 0;
     SSLV3ClientHelloData client_hello_data;
     SSLV3ServerCertData server_cert;
-    uint32_t new_flags = SSL_decode(p->data, (int)p->dsize, p->packet_flags, sd.ssn_flags,
+
+    // RFC 8446 D.4: a middlebox-compatible TLS 1.3 client offering early data
+    // sends a dummy ChangeCipherSpec immediately after its ClientHello, i.e.
+    // before the server's ServerHello. No other SSL/TLS version allows a CCS
+    // before ServerHello, so until ServerHello has been seen, don't let that
+    // client CCS make SSL_decode_v3() skip the server's cleartext ServerHello
+    // (which carries the negotiated version). Once ServerHello is seen the
+    // shared CCS gate applies as before.
+    uint32_t prev_flags = sd.ssn_flags;
+    if (dir == 1 and SSL_IS_CHELLO(sd.ssn_flags) and !SSL_IS_SHELLO(sd.ssn_flags))
+        prev_flags &= ~SSL_CHANGE_CIPHER_FLAG;
+
+    uint32_t new_flags = SSL_decode(p->data, (int)p->dsize, p->packet_flags, prev_flags,
         &alert_flags, &(sd.partial_rec_len[dir+index]), config->max_heartbeat_len, &info_flags, &client_hello_data,
         &server_cert, &fd->get_tls_connection_data().tls_params);
     sd.info_flags |= info_flags;
@@ -405,7 +431,7 @@ static void snort_ssl(const SSL_PROTO_CONF* config, Packet* p, Ssl* inspector)
     if (new_flags & SSL_CLIENT_HELLO_FLAG)
         fd->get_tls_connection_data().process(client_hello_data);
 
-    if (((new_flags & SSL_TLS_METADATA_FINISH_PACKET) or (fd->get_tls_connection_data().tls_params.selected_tls_version == 0x0304))
+    if (((new_flags & SSL_TLS_METADATA_FINISH_PACKET) or (fd->get_tls_connection_data().tls_params.selected_tls_version == SSL_TLS1_3_VERSION))
         and !(sd.info_flags & SSL_TLS_METADATA_PUBLISHED))
     {
         SslMetadataEvent event(fd->get_tls_connection_data());
@@ -526,7 +552,8 @@ static void snort_ssl(const SSL_PROTO_CONF* config, Packet* p, Ssl* inspector)
     }
     else if (SSL_IS_APP(new_flags))
     {
-        sd.ssn_flags = SSLPP_process_app(config, sd.ssn_flags, new_flags, p);
+        sd.ssn_flags = SSLPP_process_app(config, sd.ssn_flags, new_flags, p,
+            fd->get_tls_connection_data().tls_params.selected_tls_version);
     }
     else if (SSL_IS_CHANGE_CIPHER(new_flags))
     {
