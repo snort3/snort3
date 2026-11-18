@@ -32,17 +32,47 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 #include "log/messages.h"
 
 using namespace snort;
 
-static std::string s_script_path;
+static std::string s_exec_value;
 static int s_socket_fd = -1;
 static pid_t s_child_pid = 0;
 
-// The child process loop: wait for a byte on the socket, then fork+exec the script.
-static void child_loop(int sock_fd, const char* script_path)
+static std::vector<std::string> parse_exec(const std::string& value)
+{
+    std::vector<std::string> tokens;
+    std::string::size_type start = 0;
+
+    while ( start <= value.size() )
+    {
+        auto pos = value.find(',', start);
+        if ( pos == std::string::npos )
+        {
+            tokens.push_back(value.substr(start));
+            break;
+        }
+        tokens.push_back(value.substr(start, pos - start));
+        start = pos + 1;
+    }
+
+    return tokens;
+}
+
+static std::vector<char*> build_argv(const std::vector<std::string>& tokens, char* pid_buf)
+{
+    std::vector<char*> argv;
+    for ( const auto& t : tokens )
+        argv.push_back(const_cast<char*>(t.c_str()));
+    argv.push_back(pid_buf);
+    argv.push_back(nullptr);
+    return argv;
+}
+
+static void child_loop(int sock_fd, const std::vector<std::string>& tokens)
 {
     fprintf(stderr, "snort_mitigator: child process started (PID %d)\n", getpid());
 
@@ -66,7 +96,7 @@ static void child_loop(int sock_fd, const char* script_path)
             continue;
 
         fprintf(stderr, "snort_mitigator: received notification, executing %s (snort PID %s)\n",
-            script_path, buf);
+            tokens[0].c_str(), buf);
 
         pid_t script_pid = fork();
         if ( script_pid < 0 )
@@ -77,9 +107,10 @@ static void child_loop(int sock_fd, const char* script_path)
 
         if ( script_pid == 0 )
         {
-            close(sock_fd);
-            execl(script_path, script_path, buf, nullptr);
-            fprintf(stderr, "snort_mitigator: execl failed: %s\n", strerror(errno));
+            fclose(fp);
+            auto argv = build_argv(tokens, buf);
+            execv(tokens[0].c_str(), argv.data());
+            fprintf(stderr, "snort_mitigator: execv failed: %s\n", strerror(errno));
             _exit(127);
         }
 
@@ -98,7 +129,8 @@ static void child_loop(int sock_fd, const char* script_path)
 
 static bool fork_child()
 {
-    if ( s_script_path.empty() )
+    auto tokens = parse_exec(s_exec_value);
+    if ( tokens.empty() or tokens[0].empty() )
         return false;
 
     int fds[2];
@@ -132,7 +164,7 @@ static bool fork_child()
         sa.sa_flags = 0;
         sigaction(SIGCHLD, &sa, nullptr);
 
-        child_loop(fds[1], s_script_path.c_str());
+        child_loop(fds[1], tokens);
         _exit(0);
     }
 
@@ -141,19 +173,24 @@ static bool fork_child()
     s_child_pid = pid;
 
     LogMessage("snort_mitigator: started child process PID %d, script %s\n",
-        s_child_pid, s_script_path.c_str());
+        s_child_pid, tokens[0].c_str());
 
     return true;
 }
 
-void mitigator_exec_set_script(const std::string& path)
+void mitigator_exec_set_script(const std::string& value)
 {
-    s_script_path = path;
+    s_exec_value = value;
+}
+
+bool mitigator_exec_configured()
+{
+    return !s_exec_value.empty();
 }
 
 bool mitigator_exec_start()
 {
-    if ( s_script_path.empty() )
+    if ( s_exec_value.empty() )
         return false;
 
     if ( s_child_pid > 0 )

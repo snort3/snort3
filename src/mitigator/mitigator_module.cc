@@ -112,7 +112,7 @@ bool ACMitigateCrash::execute(Analyzer&)
 
 ACMitigateCrash::~ACMitigateCrash()
 {
-    LogMessage("== enable crash mitigator module complete\n");
+    LogMessage("== %s crash mitigator module complete\n", enabled ? "enable" : "disable");
 }
 
 static int set_crash_mitigator_modules(lua_State* L, bool enabled)
@@ -223,7 +223,7 @@ void MitigatorModule::generate_params()
         params.emplace_back("modules", Parameter::PT_TABLE, mitigator_modules_params.data(), nullptr,
             "modules mitigator option");
         params.emplace_back("exec", Parameter::PT_STRING, nullptr, nullptr,
-            "path to external script invoked on each mitigated signal");
+            "comma-separated executable path and arguments invoked on each mitigated signal");
         params.emplace_back(nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr);
 
         return params;
@@ -305,7 +305,9 @@ bool MitigatorModule::end(const char*, int level, SnortConfig*)
     else
     {
         sync_global_enabled();
-        mitigator_exec_start();
+        if ( !mitigator_exec_start() and mitigator_exec_configured() )
+            ParseWarning(WARN_CONF, "mitigator.exec has no valid executable path; "
+                "notifications disabled");
     }
 
     return true;

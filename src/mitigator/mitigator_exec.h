@@ -25,7 +25,8 @@
 
 #include "main/snort_types.h"
 
-void mitigator_exec_set_script(const std::string& path);
+void mitigator_exec_set_script(const std::string& value);
+bool mitigator_exec_configured();
 bool mitigator_exec_start();
 void mitigator_exec_notify(uint32_t pid);
 void mitigator_exec_shutdown();
