@@ -225,8 +225,6 @@ static int ProcessDateFormat(FTP_DATE_FMT* dateFmt,
 
                 if (iRet != FTPP_SUCCESS)
                 {
-                    snort_free(OptFmt);
-                    snort_free(curr_format);
                     return iRet;
                 }
             }
@@ -239,6 +237,10 @@ static int ProcessDateFormat(FTP_DATE_FMT* dateFmt,
                 curr_format = (char*)snort_calloc(curr_len + 1, sizeof(char));
                 strncpy(curr_format, start_ch, curr_len);
                 CurrFmt->format_string = curr_format;
+            }
+            else if (!CurrFmt->format_string)
+            {
+                CurrFmt->empty = 1;
             }
             *format = curr_ch;
             return FTPP_SUCCESS;
@@ -331,6 +333,10 @@ static int ProcessDateFormat(FTP_DATE_FMT* dateFmt,
         curr_format = (char*)snort_calloc(curr_len + 1, sizeof(char));
         strncpy(curr_format, start_ch, curr_len);
         CurrFmt->format_string = curr_format;
+    }
+    else if (!CurrFmt->format_string)
+    {
+        CurrFmt->empty = 1;
     }
 
     /* Should've closed all options & ORs  */

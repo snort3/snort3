@@ -93,6 +93,16 @@ void ftpp_ui_config_reset_ftp_cmd_date_format(FTP_DATE_FMT* DateFmt)
         ftpp_ui_config_reset_ftp_cmd_date_format(DateFmt->next);
     }
 
+    if (DateFmt->next_a)
+    {
+        ftpp_ui_config_reset_ftp_cmd_date_format(DateFmt->next_a);
+    }
+
+    if (DateFmt->next_b)
+    {
+        ftpp_ui_config_reset_ftp_cmd_date_format(DateFmt->next_b);
+    }
+
     if (DateFmt->format_string)
     {
         snort_free(DateFmt->format_string);

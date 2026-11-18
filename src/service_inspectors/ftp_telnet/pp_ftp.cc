@@ -425,6 +425,9 @@ static int validate_date_format(FTP_DATE_FMT* ThisFmt, const char** this_param, 
     {
         const char* format_char = ThisFmt->format_string;
 
+        if (!format_char)
+            return FTPP_INVALID_DATE;
+
         do
         {
             if (curr_ch >= end)
@@ -478,7 +481,7 @@ static int validate_date_format(FTP_DATE_FMT* ThisFmt, const char** this_param, 
         if (iRet == FTPP_SUCCESS)
             curr_ch = tmp_ch;
     }
-    if ((ThisFmt->next_a) && (curr_ch < end) && !isspace((int)(*curr_ch)))
+    if (ThisFmt->next_a)
     {
         const char* tmp_ch = curr_ch;
         checked_something_else = 1;
@@ -489,10 +492,15 @@ static int validate_date_format(FTP_DATE_FMT* ThisFmt, const char** this_param, 
         }
         else if (ThisFmt->next_b)
         {
+            tmp_ch = curr_ch;
             iRet = validate_date_format(ThisFmt->next_b, &tmp_ch, end);
             if (iRet == FTPP_SUCCESS)
                 curr_ch = tmp_ch;
         }
+
+        if (iRet != FTPP_SUCCESS)
+            return iRet;
+
         if (ThisFmt->next)
         {
             iRet = validate_date_format(ThisFmt->next, &tmp_ch, end);
