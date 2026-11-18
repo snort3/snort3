@@ -31,7 +31,9 @@
 
 #include "catch/catch.hpp"
 
+#include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 using namespace snort;
@@ -39,11 +41,13 @@ using namespace snort;
 namespace
 {
 constexpr uint16_t co_hdr_len = sizeof(DceRpcCoHdr);
+constexpr uint16_t co_req_hdr_len = sizeof(DceRpcCoRequest);
 constexpr unsigned pdu_count = 4;
 
 Packet test_packet;
 DceEndianness test_endianness;
 std::vector<uint16_t> detect_sizes;
+std::vector<std::pair<unsigned, unsigned>> queued_events;
 
 void make_auth3_pdu(uint8_t* data, uint32_t call_id)
 {
@@ -64,6 +68,33 @@ void make_auth3_pdu(uint8_t* data, uint32_t call_id)
     hdr->call_id = DceRpcHtonl(&call_id, DCERPC_BO_FLAG__LITTLE_ENDIAN);
 }
 
+void make_request_pdu(uint8_t* data, uint16_t auth_length, uint16_t stub_len)
+{
+    auto* hdr = reinterpret_cast<DceRpcCoHdr*>(data);
+    const uint16_t frag_length = (uint16_t)(co_hdr_len + co_req_hdr_len + stub_len);
+    const uint32_t call_id = 1;
+
+    hdr->pversion.major = DCERPC_PROTO_MAJOR_VERS__5;
+    hdr->pversion.minor = DCERPC_PROTO_MINOR_VERS__0;
+    hdr->ptype = DCERPC_PDU_TYPE__REQUEST;
+    hdr->pfc_flags = DCERPC_CO_PFC_FLAGS__FIRST_FRAG | DCERPC_CO_PFC_FLAGS__LAST_FRAG;
+    hdr->packed_drep[0] = DCE2_LITTLE_ENDIAN;
+    hdr->packed_drep[1] = 0;
+    hdr->packed_drep[2] = 0;
+    hdr->packed_drep[3] = 0;
+    hdr->frag_length = DceRpcHtons(&frag_length, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+    hdr->auth_length = DceRpcHtons(&auth_length, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+    hdr->call_id = DceRpcHtonl(&call_id, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+
+    auto* req = reinterpret_cast<DceRpcCoRequest*>(data + co_hdr_len);
+    const uint32_t alloc_hint = stub_len;
+    const uint16_t ids = 0;
+
+    req->alloc_hint = DceRpcHtonl(&alloc_hint, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+    req->context_id = DceRpcHtons(&ids, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+    req->opnum = DceRpcHtons(&ids, DCERPC_BO_FLAG__LITTLE_ENDIAN);
+}
+
 void reset_packet(const uint8_t* data, uint16_t dsize)
 {
     test_endianness.reset();
@@ -79,6 +110,7 @@ void reset_packet(const uint8_t* data, uint16_t dsize)
     test_packet.packet_flags = PKT_FROM_CLIENT;
     test_packet.endianness = &test_endianness;
     detect_sizes.clear();
+    queued_events.clear();
 }
 
 void cleanup_packet()
@@ -118,12 +150,13 @@ bool DetectionEngine::detect(Packet* p, bool)
     return false;
 }
 
-// LCOV_EXCL_START
-int DetectionEngine::queue_event(unsigned, unsigned)
+int DetectionEngine::queue_event(unsigned gid, unsigned sid)
 {
+    queued_events.emplace_back(gid, sid);
     return 0;
 }
 
+// LCOV_EXCL_START
 SfIpRet SfIp::set(const void*, int)
 {
     return SFIP_SUCCESS;
@@ -272,4 +305,51 @@ TEST_CASE("DCE CO detects complete packed PDUs with PDU-sized packet view", "[dc
         CHECK(dsize == co_hdr_len); // LCOV_EXCL_BR_LINE
 
     cleanup_packet();
+}
+
+TEST_CASE("DCE CO rejects a request whose auth length wraps the 16-bit sum", "[dce_co]")
+{
+    // Wider than the widest auth pad so a pad byte read from adjacent memory
+    // cannot satisfy the second bounds check by itself.
+    constexpr uint16_t stub_len = 300;
+    constexpr uint16_t pdu_len = (uint16_t)(co_hdr_len + co_req_hdr_len + stub_len);
+
+    // Adding sizeof(DceRpcCoAuthVerifier) to each of these wraps a 16-bit
+    // accumulator back to 0..7, which is always less than stub_len.
+    const uint16_t auth_lengths[] = { 0xFFF8, 0xFFF9, 0xFFFA, 0xFFFF };
+
+    dce2TcpProtoConf config = {};
+    config.common.common.disable_defrag = true;
+    config.common.common.max_frag_len = DCE2_SENTINEL;
+
+    for ( uint16_t auth_length : auth_lengths )
+    {
+        // Sized to the pdu exactly so an over-read leaves the allocation.
+        std::vector<uint8_t> data(pdu_len, 0);
+        make_request_pdu(data.data(), auth_length, stub_len);
+
+        DCE2_SsnData sd = {};
+        sd.trans = DCE2_TRANS_TYPE__TCP;
+        sd.server_policy = DCE2_POLICY__WINXP;
+        sd.client_policy = DCE2_POLICY__WINXP;
+        sd.config = &config;
+
+        // A request pdu is only decoded when a context id is already known.
+        DCE2_CoCtxIdMap ctx_ids = { { 0, nullptr } };
+        DCE2_CoTracker cot;
+        DCE2_CoInitTracker(&cot);
+        cot.ctx_ids = &ctx_ids;
+
+        reset_packet(data.data(), pdu_len);
+
+        DCE2_CoProcess(&sd, &cot, data.data(), pdu_len);
+
+        const std::pair<unsigned, unsigned> bogus_auth_len
+            { GID_DCE2, DCE2_CO_REM_FRAG_LEN_LT_SIZE };
+        CHECK(std::count(queued_events.begin(), queued_events.end(),
+            bogus_auth_len) == 1); // LCOV_EXCL_BR_LINE
+
+        cot.ctx_ids = nullptr;
+        cleanup_packet();
+    }
 }
