@@ -26,6 +26,10 @@
 #include "helpers/boyer_moore_search.h"
 #include "utils/util.h"
 
+#ifdef UNIT_TEST
+#include "catch/snort_catch.h"
+#endif
+
 using namespace snort;
 
 // initialize zlib decompression
@@ -350,6 +354,10 @@ fd_status_t File_Decomp_ZIP(fd_session_t* SessionPtr)
                     continue;
                 }
 
+                // Reject a combined skip that cannot fit in the parser counter.
+                if ( parser->compressed_size > UINT32_MAX - parser->Length )
+                    return File_Decomp_Error;
+
                 // skip the stream
                 parser->Length += parser->compressed_size;
 
@@ -559,3 +567,96 @@ fd_status_t File_Decomp_ZIP(fd_session_t* SessionPtr)
 
     return output_blocked ? File_Decomp_BlockOut : File_Decomp_BlockIn;
 }
+
+//--------------------------------------------------------------------------
+// unit tests
+//--------------------------------------------------------------------------
+
+#ifdef UNIT_TEST
+
+namespace
+{
+struct ZipSkipTest
+{
+    fd_session_t* session = File_Decomp_New();
+    uint8_t input[32] = { 'P', 'K', 3, 4 };
+    uint8_t output[64] = {};
+
+    ZipSkipTest(uint32_t compressed_size, uint16_t extra_length = 1)
+    {
+        input[4] = 20;
+        for (unsigned i = 0; i < 4; ++i)
+            input[18 + i] = (compressed_size >> (8 * i)) & 0xff;
+        input[28] = extra_length & 0xff;
+        input[29] = extra_length >> 8;
+        session->Modes = FILE_ZIP_DEFL_BIT;
+        File_Decomp_Init(session);
+        session->Next_In = input;
+        session->Avail_In = sizeof(input);
+        session->Next_Out = output;
+        session->Avail_Out = sizeof(output);
+    }
+
+    ~ZipSkipTest()
+    { File_Decomp_StopFree(session); }
+};
+}
+
+TEST_CASE("File_Decomp_ZIP-skip_length_overflow", "[file_decomp][zip]")
+{
+    ZipSkipTest test(UINT32_MAX);
+
+    SECTION("stored entry")
+    { }
+    SECTION("maximum extra field")
+    {
+        test.input[28] = 0xff;
+        test.input[29] = 0xff;
+    }
+    SECTION("deflate entry without output space")
+    {
+        test.input[8] = 8;
+        test.session->Avail_Out = 30;
+    }
+    SECTION("header split across input buffers")
+    {
+        test.session->Avail_In = 29;
+        REQUIRE(File_Decomp(test.session) == File_Decomp_BlockIn);
+        test.session->Next_In = test.input + 29;
+        test.session->Avail_In = 3;
+    }
+
+    REQUIRE(File_Decomp(test.session) == File_Decomp_Error);
+    // Reject at the header boundary, before parsing any entry body as a header.
+    CHECK(test.session->Next_In == test.input + 30);
+    CHECK(test.session->Avail_In == 2);
+}
+
+TEST_CASE("File_Decomp_ZIP-skip_length_boundaries", "[file_decomp][zip]")
+{
+    SECTION("exact maximum does not overflow")
+    {
+        ZipSkipTest test(UINT32_MAX - 1);
+        REQUIRE(File_Decomp(test.session) == File_Decomp_BlockIn);
+        CHECK(test.session->ZIP->State == ZIP_STATE_SKIP);
+        CHECK(test.session->ZIP->Length == UINT32_MAX);
+        CHECK(test.session->ZIP->Index == 2);
+    }
+    SECTION("ordinary stored entry reaches the next header")
+    {
+        ZipSkipTest test(1);
+        REQUIRE(File_Decomp(test.session) == File_Decomp_BlockIn);
+        CHECK(test.session->ZIP->State == ZIP_STATE_LH);
+        CHECK(test.session->Avail_In == 0);
+    }
+    SECTION("data descriptor uses a header search instead of a combined skip")
+    {
+        ZipSkipTest test(UINT32_MAX);
+        test.input[6] = DATA_DESC_BIT;
+        REQUIRE(File_Decomp(test.session) == File_Decomp_BlockIn);
+        CHECK(test.session->ZIP->State == ZIP_STATE_SEARCH);
+        CHECK(test.session->Avail_In == 0);
+    }
+}
+
+#endif
