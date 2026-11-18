@@ -1255,6 +1255,10 @@ DnsResponseFqdn::DnsResponseFqdn(const unsigned char* data, uint16_t bytes_unuse
 FqdnTtl DnsResponseFqdn::get_fqdn()
 {
     std::string dns_name;
+
+    if (!dnsSessionData)
+        return FqdnTtl(dns_name, 0);
+
     ParseDNSName(data, bytes_unused, dnsSessionData.get(), true);
 
     if (dnsSessionData->curr_txt.name_state == DNS_RESP_STATE_NAME_COMPLETE)
@@ -1265,6 +1269,9 @@ FqdnTtl DnsResponseFqdn::get_fqdn()
 
 void DnsResponseFqdn::update_ttl(uint32_t ttl)
 {
+    if (!dnsSessionData)
+        return;
+
     dnsSessionData->curr_rr.ttl = ttl;
 }
 
