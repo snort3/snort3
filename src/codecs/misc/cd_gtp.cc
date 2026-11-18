@@ -219,13 +219,13 @@ static inline bool update_GTP_length(GTPHdr* const gtph, int gtp_total_len)
     default:
         return false;
     }
-    return false;
+    return true;
 }
 
 bool GtpCodec::encode(const uint8_t* const raw_in, const uint16_t raw_len,
     EncState&, Buffer& buf, Flow*)
 {
-    if (buf.allocate(raw_len))
+    if (!buf.allocate(raw_len))
         return false;
 
     GTPHdr* const gtph = reinterpret_cast<GTPHdr*>(buf.data());
