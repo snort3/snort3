@@ -723,7 +723,7 @@ void HttpMsgHeader::prepare_body()
     // Dynamically update the publish depth.
     int32_t cur_depth = session_data->publish_depth_remaining[source_id];
     HttpPublishLengthEvent http_publish_length_event = { is_request, cur_depth };
-    DataBus::publish(DataBus::get_id(http_pub_key), HttpEventIds::HTTP_PUBLISH_LENGTH, http_publish_length_event, flow);
+    DataBus::publish(transaction->get_pub_id(), HttpEventIds::HTTP_PUBLISH_LENGTH, http_publish_length_event, flow);
     int32_t new_depth = http_publish_length_event.get_publish_length();
 
     const bool should_publish = http_publish_length_event.should_publish_body();

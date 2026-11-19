@@ -3529,7 +3529,7 @@ static int detector_publish_device_info(lua_State* L)
         return 0;
 
     DeviceInfoEvent event(pkt, service_type, device_name, kv_pairs);
-    DataBus::publish(get_deviceinfo_pub_id(), DeviceInfoEventIds::DEVICEINFO, event);
+    DataBus::publish(AppIdInspector::get_deviceinfo_pub_id(), DeviceInfoEventIds::DEVICEINFO, event);
 
     return 0;
 }

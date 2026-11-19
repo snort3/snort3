@@ -35,6 +35,7 @@
 #include "packet_io/packet_tracer.h"
 #include "profiler/profiler.h"
 #include "pub_sub/appid_event_ids.h"
+#include "pub_sub/deviceinfo_events.h"
 #include "pub_sub/dns_events.h"
 #include "pub_sub/intrinsic_event_ids.h"
 #include "pub_sub/shadowtraffic_aggregator.h"
@@ -74,6 +75,7 @@ THREAD_LOCAL OdpContext* pkt_thread_odp_ctxt = nullptr;
 
 unsigned AppIdInspector::cached_global_pub_id = 0;
 unsigned AppIdInspector::cached_shadowtraffic_pub_id = 0;
+unsigned AppIdInspector::cached_deviceinfo_pub_id = 0;
 static THREAD_LOCAL unsigned appid_pub_id = 0;
 
 static THREAD_LOCAL PacketTracer::TracerMute appid_mute;
@@ -119,6 +121,11 @@ unsigned AppIdInspector::get_pub_id()
 unsigned AppIdInspector::get_shadowtraffic_pub_id()
 {
     return cached_shadowtraffic_pub_id;
+}
+
+unsigned AppIdInspector::get_deviceinfo_pub_id()
+{
+    return cached_deviceinfo_pub_id;
 }
 
 bool AppIdInspector::configure(SnortConfig* sc)
@@ -190,6 +197,9 @@ bool AppIdInspector::configure(SnortConfig* sc)
 
     if (!cached_shadowtraffic_pub_id)
         cached_shadowtraffic_pub_id = DataBus::get_id(shadowtraffic_pub_key);
+
+    if (!cached_deviceinfo_pub_id)
+        cached_deviceinfo_pub_id = DataBus::get_id(deviceinfo_pub_key);
 
     appid_pub_id = cached_global_pub_id;
     return true;

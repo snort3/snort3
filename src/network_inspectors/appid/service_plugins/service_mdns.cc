@@ -668,7 +668,7 @@ int MdnsServiceDetector::analyze_user(AppIdSession& asd, const Packet* pkt, uint
     if (!device_info_map.empty() and asd.get_odp_ctxt().detector_deviceinfo)
     {
         DeviceInfoEvent event(pkt, device_info_map);
-        DataBus::publish(get_deviceinfo_pub_id(), DeviceInfoEventIds::DEVICEINFO, event);
+        DataBus::publish(AppIdInspector::get_deviceinfo_pub_id(), DeviceInfoEventIds::DEVICEINFO, event);
     }
 
     return 1;

@@ -62,6 +62,7 @@ public:
 
     static unsigned get_pub_id();
     static unsigned get_shadowtraffic_pub_id();
+    static unsigned get_deviceinfo_pub_id();
 
 private:
     AppIdConfig* config = nullptr;
@@ -69,6 +70,7 @@ private:
     bool enable_shadow_traffic_requested = false;
     static unsigned cached_global_pub_id;
     static unsigned cached_shadowtraffic_pub_id;
+    static unsigned cached_deviceinfo_pub_id;
     static void third_party_tinit();
     static void third_party_tfini();
 };
