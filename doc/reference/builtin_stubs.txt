@@ -1436,7 +1436,8 @@ HTTP/2 pseudo-header in trailers
 
 Invalid HTTP/2 pseudo header. For response only :status is valid. For request only :authority,
 :method, :path and :scheme are valid. Any other pseudo-header or seeing one of these more
-than once will trigger the alert. 
+than once will trigger the alert. A pseudo-header value that is copied into the generated request
+or status line and contains CR or LF also triggers the alert.
 
 121:20
 

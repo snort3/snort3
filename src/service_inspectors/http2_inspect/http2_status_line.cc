@@ -65,8 +65,15 @@ bool Http2StatusLine::generate_start_line(Field& start_line, bool pseudo_headers
         if (pseudo_headers_complete)
         {
             *infractions += INF_RESPONSE_WITHOUT_STATUS;
-            events->create_event(EVENT_RESPONSE_WITHOUT_STATUS);
+            create_abort_event(EVENT_RESPONSE_WITHOUT_STATUS);
         }
+        return false;
+    }
+
+    if (has_line_break(status))
+    {
+        *infractions += INF_INVALID_PSEUDO_HEADER;
+        create_abort_event(EVENT_INVALID_PSEUDO_HEADER);
         return false;
     }
 

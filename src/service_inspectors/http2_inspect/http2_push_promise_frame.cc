@@ -110,8 +110,7 @@ void Http2PushPromiseFrame::analyze_http1(Packet* p)
         // can't send request or push-promise headers to http_inspect, but response will still
         // be processed
         stream->set_state(SRC_CLIENT, STREAM_ERROR);
-        if (pseudo_headers_complete)
-            session_data->notify_inspection_issue(EVENT_REQUEST_WITHOUT_METHOD);
+        session_data->notify_inspection_issue(start_line_generator->get_abort_event_sid());
         return;
     }
 

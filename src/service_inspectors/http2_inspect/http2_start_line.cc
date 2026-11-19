@@ -40,3 +40,14 @@ Http2StartLine::~Http2StartLine()
 {
     delete[] start_line_buffer;
 }
+
+bool Http2StartLine::has_line_break(const Field& field)
+{
+    const uint8_t* const buffer = field.start();
+    for (int32_t k = 0; k < field.length(); k++)
+    {
+        if (buffer[k] == '\r' or buffer[k] == '\n')
+            return true;
+    }
+    return false;
+}

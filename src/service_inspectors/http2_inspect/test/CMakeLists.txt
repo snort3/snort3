@@ -22,6 +22,7 @@ add_cpputest( http2_hpack_test
         ../http2_huffman_state_machine.cc
         ../http2_start_line.cc
         ../http2_request_line.cc
+        ../http2_status_line.cc
         ../http2_hpack_cookie_header_buffer.cc
         ../http2_hpack.cc
 )

@@ -60,14 +60,11 @@ Http2HeadersFrameHeader::Http2HeadersFrameHeader(const uint8_t* header_buffer,
         {
             stream->set_state(source_id, STREAM_ERROR);
 
-            // With complete pseudoheaders, the generator handles the built-in.
-            if (pseudo_headers_complete)
-            {
-                const auto cause_sid = source_id == SRC_CLIENT ?
-                    EVENT_REQUEST_WITHOUT_METHOD : EVENT_RESPONSE_WITHOUT_STATUS;
+            // The generator already created the cause-specific built-in.
+            const uint32_t cause_sid = start_line_generator->get_abort_event_sid();
+            if (cause_sid != 0)
                 session_data->notify_inspection_issue(cause_sid);
-            }
-            else
+            else if (!pseudo_headers_complete)
             {
                 *session_data->infractions[source_id] += INF_INCOMPLETE_HEADER_BLOCK;
                 session_data->create_event(source_id, EVENT_INCOMPLETE_HEADER_BLOCK);

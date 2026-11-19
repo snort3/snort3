@@ -48,10 +48,20 @@ public:
     virtual bool generate_start_line(Field& start_line, bool pseudo_headers_complete,
         HttpInspect* hi, snort::Flow* flow) = 0;
     virtual void process_pseudo_header(const Field& name, const Field& value) = 0;
+    uint32_t get_abort_event_sid() const { return abort_event_sid; }
 
 protected:
     Http2StartLine(Http2EventGen* const events, Http2Infractions* const infractions) :
         events(events), infractions(infractions) { }
+
+    static bool has_line_break(const Field& field);
+
+    void create_abort_event(uint32_t sid)
+    {
+        // Preserve the cause even when the built-in is suppressed.
+        abort_event_sid = sid;
+        events->create_event(sid);
+    }
 
     Http2EventGen* const events;
     Http2Infractions* const infractions;
@@ -61,6 +71,9 @@ protected:
     // Version string is HTTP/1.1
     static const char* http_version_string;
     static const uint8_t http_version_length = 8;
+
+private:
+    uint32_t abort_event_sid = 0;
 };
 
 #endif

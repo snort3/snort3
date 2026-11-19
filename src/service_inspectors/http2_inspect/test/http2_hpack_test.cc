@@ -42,6 +42,7 @@
 #include "../http2_module.h"
 #include "../http2_request_line.h"
 #include "../http2_settings_frame.h"
+#include "../http2_status_line.h"
 
 
 #include <CppUTest/CommandLineTestRunner.h>
@@ -765,6 +766,62 @@ TEST(http2_hpack_dynamic_table_mem, decoder_charges_flow)
     delete s_session_data;
     s_session_data = nullptr;
     CHECK_EQUAL(s_base, s_flow->get_mem_usage());
+}
+
+TEST_GROUP(http2_status_line_generation)
+{
+    Http2EventGen events;
+    Http2Infractions infractions;
+    Http2StatusLine status_line { &events, &infractions };
+    Field start_line;
+
+    void set_status(const char* value)
+    {
+        static const uint8_t name[] = { ':', 's', 't', 'a', 't', 'u', 's' };
+        status_line.process_pseudo_header(Field(sizeof(name), name),
+            Field(strlen(value), (const uint8_t*)value));
+    }
+};
+
+TEST(http2_status_line_generation, valid_status)
+{
+    set_status("200");
+    CHECK_TRUE(status_line.generate_start_line(start_line, true, nullptr, nullptr));
+    STRCMP_EQUAL("HTTP/1.1 200\r\n",
+        std::string((const char*)start_line.start(), start_line.length()).c_str());
+    CHECK_FALSE(infractions & Http2Enums::INF_INVALID_PSEUDO_HEADER);
+    UNSIGNED_LONGS_EQUAL(0, status_line.get_abort_event_sid());
+}
+
+TEST(http2_status_line_generation, lf_in_status)
+{
+    set_status("2\n00");
+    CHECK_FALSE(status_line.generate_start_line(start_line, true, nullptr, nullptr));
+    CHECK_TRUE(infractions & Http2Enums::INF_INVALID_PSEUDO_HEADER);
+    UNSIGNED_LONGS_EQUAL(Http2Enums::EVENT_INVALID_PSEUDO_HEADER,
+        status_line.get_abort_event_sid());
+}
+
+TEST(http2_status_line_generation, cr_in_status)
+{
+    set_status("200\r");
+    CHECK_FALSE(status_line.generate_start_line(start_line, true, nullptr, nullptr));
+    CHECK_TRUE(infractions & Http2Enums::INF_INVALID_PSEUDO_HEADER);
+    UNSIGNED_LONGS_EQUAL(Http2Enums::EVENT_INVALID_PSEUDO_HEADER,
+        status_line.get_abort_event_sid());
+}
+
+TEST(http2_status_line_generation, missing_status)
+{
+    CHECK_FALSE(status_line.generate_start_line(start_line, true, nullptr, nullptr));
+    UNSIGNED_LONGS_EQUAL(Http2Enums::EVENT_RESPONSE_WITHOUT_STATUS,
+        status_line.get_abort_event_sid());
+}
+
+TEST(http2_status_line_generation, missing_status_incomplete)
+{
+    CHECK_FALSE(status_line.generate_start_line(start_line, false, nullptr, nullptr));
+    UNSIGNED_LONGS_EQUAL(0, status_line.get_abort_event_sid());
 }
 
 int main(int argc, char** argv)

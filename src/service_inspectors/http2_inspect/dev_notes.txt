@@ -127,7 +127,9 @@ in the same direction.
 Stream errors affect HTTP/1 processing within a stream. They include errors in frame sequence
 within a stream, errors that cause the HI stream splitter to abort, and errors that cause HI to be
 unable to process a frame. The individual stream will transition to STREAM_ERROR state and HI
-processing of that stream in that direction will end.
+processing of that stream in that direction will end. If a pseudo-header value that is copied into
+the generated request or status line contains CR or LF, line generation fails and the stream enters
+STREAM_ERROR; the synthetic line is not sent to HI.
 
 H2I supports the NHI test tool. See ../http_inspect/dev_notes.txt for usage instructions.
 

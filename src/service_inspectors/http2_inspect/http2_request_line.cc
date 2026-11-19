@@ -79,9 +79,9 @@ void Http2RequestLine::process_pseudo_header(const Field& name, const Field& val
     field->set(value.length(), value_str, true);
 }
 
-// Create an HTTP/1.1 request line based on the pseudoheaders present. If there is no method, the
-// request is malformed and will not be forwarded on to http_inspect. Requests are generated as
-// follows:
+// Create an HTTP/1.1 request line based on the pseudoheaders present. If there is no method or a
+// pseudoheader used below contains CR or LF, the request is malformed and will not be forwarded on
+// to http_inspect. Requests are generated as follows:
 // 1. Method followed by one space
 // 2. URI:
 //      a) If the method is CONNECT, only the authority is used
@@ -102,7 +102,7 @@ bool Http2RequestLine::generate_start_line(Field& start_line, bool pseudo_header
         if (pseudo_headers_complete)
         {
             *infractions += INF_REQUEST_WITHOUT_METHOD;
-            events->create_event(EVENT_REQUEST_WITHOUT_METHOD);
+            create_abort_event(EVENT_REQUEST_WITHOUT_METHOD);
             hi->signal_request_line_invalid(flow, SRC_CLIENT, HttpEnums::METHOD_NOT_PRESENT);
         }
         return false;
@@ -181,6 +181,15 @@ bool Http2RequestLine::generate_start_line(Field& start_line, bool pseudo_header
                 events->create_event(EVENT_REQUEST_WITHOUT_REQUIRED_FIELD);
             }
         }
+    }
+
+    if (has_line_break(method) or (use_scheme and has_line_break(scheme)) or
+        (use_authority and has_line_break(authority)) or (use_path and has_line_break(path)))
+    {
+        *infractions += INF_INVALID_PSEUDO_HEADER;
+        create_abort_event(EVENT_INVALID_PSEUDO_HEADER);
+        hi->signal_request_line_invalid(flow, SRC_CLIENT, HttpEnums::BAD_REQUEST_TERMINATION);
+        return false;
     }
 
     start_line_length = method.length() + uri_len + http_version_length +
