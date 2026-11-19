@@ -151,7 +151,7 @@ void RnaInspector::eval(Packet* p)
     update_rna_pkt_stats(p);
 
     assert( !p->flow );
-    assert( !(BIT((unsigned)p->type()) & PROTO_BIT__ANY_SSN) );
+    assert( p->type() == PktType::NONE );
 
     // Handling untracked sessions, e.g., non-IP packets
     pnd->analyze_flow_non_ip(p);

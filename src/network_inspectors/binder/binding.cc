@@ -273,6 +273,9 @@ inline bool Binding::check_proto(const Packet* p) const
     if (!when.has_criteria(BindWhen::Criteria::BWC_PROTO))
         return true;
 
+    if (p->type() == PktType::NONE)
+        return false;
+
     unsigned proto_bit = 1 << ((unsigned)p->type() - 1);
     return (when.protos & proto_bit) != 0;
 }
@@ -720,3 +723,45 @@ bool Binding::check_all(const Packet* p) const
 
     return true;
 }
+
+#ifdef UNIT_TEST
+
+#include "catch/snort_catch.h"
+
+TEST_CASE("binding proto check on packets", "[binder]")
+{
+    Binding b;
+    Packet p(false);
+
+    SECTION("no proto criterion matches an untyped packet")
+    {
+        CHECK(true == b.check_all(&p));
+    }
+
+    b.when.add_criteria(BindWhen::Criteria::BWC_PROTO);
+
+    SECTION("untyped packet matches no proto mask")
+    {
+        for (unsigned protos : { (unsigned)PROTO_BIT__ANY_TYPE, ~0u })
+        {
+            b.when.protos = protos;
+            CHECK(false == b.check_all(&p));
+        }
+    }
+
+    SECTION("typed packet matches its own proto")
+    {
+        p.ptrs.set_pkt_type(PktType::TCP);
+
+        b.when.protos = PROTO_BIT__TCP;
+        CHECK(true == b.check_all(&p));
+
+        b.when.protos = PROTO_BIT__ANY_TYPE;
+        CHECK(true == b.check_all(&p));
+
+        b.when.protos = PROTO_BIT__UDP;
+        CHECK(false == b.check_all(&p));
+    }
+}
+
+#endif
