@@ -144,6 +144,7 @@ void FileInfo::copy(const FileInfo& other, bool clear_data)
     }
 
     file_size = other.file_size;
+    observed_bytes = other.observed_bytes;
     direction = other.direction;
     file_type_id = other.file_type_id;
     file_id = other.file_id;
@@ -180,7 +181,8 @@ size_t FileInfo::get_serialized_size() const
         + sizeof(file_state.sig_state) + sizeof(policy_id)
         + sizeof(file_name_set) + sizeof(url_set) + sizeof(host_set)
         + sizeof(file_type_enabled) + sizeof(file_signature_enabled)
-        + sizeof(file_capture_enabled) + sizeof(is_partial);
+        + sizeof(file_capture_enabled) + sizeof(is_partial)
+        + sizeof(observed_bytes);
 
     if (sha256)
         size += SHA256_HASH_SIZE;
@@ -249,6 +251,8 @@ void FileInfo::serialize(char* buffer, uint16_t buffer_len)
     write_bool(file_signature_enabled);
     write_bool(file_capture_enabled);
     write_bool(is_partial);
+    memcpy(buffer + offset, &observed_bytes, sizeof(observed_bytes));
+    offset += sizeof(observed_bytes);
 }
 
 void FileInfo::deserialize(const char* buffer, uint16_t buffer_len)
@@ -321,6 +325,11 @@ void FileInfo::deserialize(const char* buffer, uint16_t buffer_len)
     read_bool(file_signature_enabled);
     read_bool(file_capture_enabled);
     read_bool(is_partial);
+    if (offset + sizeof(observed_bytes) > buffer_len)
+        return;
+
+    memcpy(&observed_bytes, buffer + offset, sizeof(observed_bytes));
+    offset += sizeof(observed_bytes);
 }
 
 FileInfo::FileInfo(const FileInfo& other)
@@ -585,6 +594,13 @@ FileContext::~FileContext ()
         InspectorManager::release(inspector);
 }
 
+void FileContext::refresh_from_cache(const FileInfo& cached)
+{
+    const uint64_t current_observed_bytes = observed_bytes;
+    copy(cached, false);
+    observed_bytes = current_observed_bytes;
+}
+
 /* stop file type identification */
 inline void FileContext::finalize_file_type()
 {
@@ -830,6 +846,8 @@ bool FileContext::process(Packet* p, const uint8_t* file_data, int data_size,
 
     if ( data_size < 0 )
         return true;
+
+    update_observed_bytes(data_size);
 
     if ( config->trace_stream )
     {
@@ -1212,11 +1230,17 @@ void FileContext::stop_file_capture_unlocked()
 
 void FileContext::update_file_size(int data_size, FilePosition position)
 {
-    processed_bytes += data_size;
+    if (data_size < 0)
+        return;
 
-    FILE_DEBUG(file_trace, DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL, GET_CURRENT_PACKET,
-        "Updating file size of file_id %" PRIu64 " at position %d with processed_bytes %" PRIu64 "\n",
-        file_id, position, processed_bytes);
+    update_observed_bytes(data_size);
+    processed_bytes += static_cast<uint64_t>(data_size);
+
+    if (trace_enabled(file_trace, DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL))
+        FILE_DEBUG(file_trace, DEFAULT_TRACE_OPTION_ID, TRACE_DEBUG_LEVEL, GET_CURRENT_PACKET,
+            "Updating file size of file_id %" PRIu64 " at position %d with processed_bytes %" PRIu64 "\n",
+            file_id, position, processed_bytes);
+
     if ((position == SNORT_FILE_END)or (position == SNORT_FILE_FULL))
     {
         file_size = processed_bytes;
@@ -1227,6 +1251,14 @@ void FileContext::update_file_size(int data_size, FilePosition position)
     {
         file_size = processed_bytes;
     }
+}
+
+void FileContext::update_observed_bytes(int data_size)
+{
+    if (data_size < 0)
+        return;
+
+    observed_bytes = processed_bytes + static_cast<uint64_t>(data_size);
 }
 
 void FileContext::print_file_data(FILE* fp, const uint8_t* data, int len, int max_depth)
@@ -1369,7 +1401,67 @@ void FileContext::print(std::ostream& log)
 #ifdef UNIT_TEST
 
 class FI_TEST : public FileInfo
-{ };
+{
+public:
+    void set_observed_bytes(uint64_t size)
+    { observed_bytes = size; }
+};
+
+TEST_CASE ("observed bytes are copied with file information", "[file_info]")
+{
+    FI_TEST original;
+    original.set_observed_bytes(12345);
+
+    FI_TEST copied;
+    copied.copy(original);
+
+    CHECK (12345 == copied.get_observed_bytes());
+}
+
+TEST_CASE ("observed bytes track the current processing pass", "[file_info]")
+{
+    constexpr uint64_t cached_observed_size = 16;
+    constexpr int first_chunk_size = 32;
+    constexpr int final_chunk_size = 8;
+    constexpr int completed_size = first_chunk_size + final_chunk_size;
+
+    FI_TEST cached;
+    cached.set_observed_bytes(cached_observed_size);
+
+    FileContext current;
+    current.copy(cached);
+
+    current.update_file_size(first_chunk_size, SNORT_FILE_START);
+
+    CHECK (first_chunk_size == current.get_processed_bytes());
+    CHECK (first_chunk_size == current.get_observed_bytes());
+    CHECK (0 == current.get_file_size());
+    CHECK (false == current.processing_complete);
+
+    current.update_file_size(final_chunk_size, SNORT_FILE_END);
+
+    CHECK (0 == current.get_processed_bytes());
+    CHECK (completed_size == current.get_observed_bytes());
+    CHECK (completed_size == current.get_file_size());
+    CHECK (true == current.processing_complete);
+}
+
+TEST_CASE ("cache refresh preserves current-pass observed bytes", "[file_info]")
+{
+    FI_TEST active;
+    active.set_observed_bytes(32);
+
+    FileContext current;
+    current.copy(active);
+
+    FI_TEST cached;
+    cached.set_file_id(7);
+    cached.set_observed_bytes(64);
+    current.refresh_from_cache(cached);
+
+    CHECK (7 == current.get_file_id());
+    CHECK (32 == current.get_observed_bytes());
+}
 
 TEST_CASE ("unset_file_name", "[file_info]")
 {
@@ -1487,6 +1579,7 @@ TEST_CASE ("serialize_deserialize_roundtrip", "[file_info]")
     FI_TEST original;
     original.set_file_id(98765);
     original.set_file_size(123456789);
+    original.set_observed_bytes(987654321);
     original.set_file_direction(FILE_DOWNLOAD);
     original.set_file_name("roundtrip.bin", 13);
     original.set_url("https://test.example.com/roundtrip.bin", 38);
@@ -1500,6 +1593,7 @@ TEST_CASE ("serialize_deserialize_roundtrip", "[file_info]")
 
     CHECK (original.get_file_id() == deserialized.get_file_id());
     CHECK (original.get_file_size() == deserialized.get_file_size());
+    CHECK (original.get_observed_bytes() == deserialized.get_observed_bytes());
     CHECK (original.get_file_direction() == deserialized.get_file_direction());
     CHECK (original.get_file_name() == deserialized.get_file_name());
     CHECK (original.get_url() == deserialized.get_url());
@@ -1616,6 +1710,7 @@ TEST_CASE ("deserialize rejects string running past buffer_len", "[file_info]")
     FI_TEST original;
     original.set_url("https://example.org/resource.bin", 32);
 
+    constexpr size_t observed_bytes_serialized_size = sizeof(uint64_t);
     size_t full = original.get_serialized_size();
     std::vector<char> buf(full);
     original.serialize(buf.data(), static_cast<uint16_t>(full));
@@ -1623,7 +1718,8 @@ TEST_CASE ("deserialize rejects string running past buffer_len", "[file_info]")
     // Declare fewer bytes than were serialized so the url payload no longer
     // fits; deserialize must bail out cleanly, leaving url empty, not read on.
     FI_TEST info;
-    info.deserialize(buf.data(), static_cast<uint16_t>(full - 10));
+    info.deserialize(buf.data(),
+        static_cast<uint16_t>(full - observed_bytes_serialized_size - 10));
 
     CHECK (info.get_url().empty());
 }

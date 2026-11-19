@@ -104,10 +104,8 @@ bool FileEvent::get_is_orig() const
 
 uint64_t FileEvent::get_seen_bytes() const
 {
-    uint64_t processed = file_ctx.get_processed_bytes();
-    // After file completes, processed_bytes resets to 0
-    // In that case, file_size holds the final processed count
-    return (processed > 0) ? processed : file_ctx.get_file_size();
+    uint64_t observed = file_ctx.get_observed_bytes();
+    return (observed > 0) ? observed : file_ctx.get_file_size();
 }
 
 uint64_t FileEvent::get_total_bytes() const

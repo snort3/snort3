@@ -76,6 +76,7 @@ public:
 
     void set_file_size(uint64_t size);
     uint64_t get_file_size() const;
+    uint64_t get_observed_bytes() const { return observed_bytes; }
     void set_file_direction(FileDirection dir);
     FileDirection get_file_direction() const;
     uint8_t* get_file_sig_sha256() const;
@@ -155,6 +156,7 @@ protected:
     bool extracted_cutoff = false;
     uint64_t extracted_size = 0;
     std::string extracted_file_name;
+    uint64_t observed_bytes = 0;
 };
 
 class SO_PUBLIC FileContext : public FileInfo
@@ -195,6 +197,7 @@ public:
     char* get_UTF8_fname(size_t* converted_len);
     void set_not_cacheable() { cacheable = false; }
     bool is_cacheable() { return cacheable; }
+    void refresh_from_cache(const FileInfo&);
     // cppcheck-suppress unusedFunction ; installed file-cache API accessor
     void pin() { ++in_use; }
     // cppcheck-suppress unusedFunction ; installed file-cache API accessor
@@ -228,6 +231,7 @@ public:
 
 private:
     void stop_file_capture_unlocked();
+    void update_observed_bytes(int data_size);
 
     uint64_t processed_bytes = 0;
     void* file_type_context;

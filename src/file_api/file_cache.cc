@@ -797,7 +797,7 @@ bool FileCache::apply_verdict(Packet* p, FileContext* file_ctx, FileVerdict verd
     return true;
 }
 
-FileVerdict FileCache::cached_verdict_lookup(Packet* p, FileInfo* file,
+FileVerdict FileCache::cached_verdict_lookup(Packet* p, FileContext* file,
     FilePolicyBase* policy, const uint8_t* current_data, uint32_t current_data_len)
 {
     Flow* flow = p->flow;
@@ -821,7 +821,7 @@ FileVerdict FileCache::cached_verdict_lookup(Packet* p, FileInfo* file,
         {
             std::lock_guard<std::recursive_mutex> udlock(file_found->user_file_data_mutex);
 
-            if (not static_cast<FileContext*>(file)->is_cache_dup()
+            if (not file->is_cache_dup()
                 and file_found->verdict == FILE_VERDICT_PENDING)
                 return FILE_VERDICT_UNKNOWN;
 
@@ -839,7 +839,7 @@ FileVerdict FileCache::cached_verdict_lookup(Packet* p, FileInfo* file,
             const bool cur_sig_enabled = file->is_file_signature_enabled();
             std::lock_guard<std::mutex> lock(cache_mutex);
             std::lock_guard<std::recursive_mutex> udlock(file_found->user_file_data_mutex);
-            file->copy(*(FileInfo*)file_found, false);
+            file->refresh_from_cache(*file_found);
             file->config_file_type(cur_type_enabled);
             file->config_file_signature(cur_sig_enabled);
         }
@@ -848,7 +848,7 @@ FileVerdict FileCache::cached_verdict_lookup(Packet* p, FileInfo* file,
     return verdict;
 }
 
-FileVerdict FileCache::resume_pending_verdict(Packet* p, FileInfo* dup,
+FileVerdict FileCache::resume_pending_verdict(Packet* p, FileContext* dup,
     FilePolicyBase* policy)
 {
     Flow* flow = p->flow;
@@ -896,7 +896,7 @@ FileVerdict FileCache::resume_pending_verdict(Packet* p, FileInfo* dup,
         const bool cur_sig_enabled = dup->is_file_signature_enabled();
         std::lock_guard<std::mutex> lock(cache_mutex);
         std::lock_guard<std::recursive_mutex> udlock(node->user_file_data_mutex);
-        dup->copy(*(FileInfo*)node, false);
+        dup->refresh_from_cache(*node);
         dup->config_file_type(cur_type_enabled);
         dup->config_file_signature(cur_sig_enabled);
     }
