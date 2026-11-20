@@ -2302,7 +2302,7 @@ TEST_CASE("stream_ip fragment nodes charge their flow", "[defrag]")
         hdr.ts.tv_sec = ft.frag_time.tv_sec + fe.frag_timeout;
         Packet p(false);
         p.pkth = &hdr;
-        CHECK(peer.expired(&p, &ft, &fe));
+        CHECK(true == peer.expired(&p, &ft, &fe));
         CHECK(flow.get_mem_usage() == baseline);
     }
 

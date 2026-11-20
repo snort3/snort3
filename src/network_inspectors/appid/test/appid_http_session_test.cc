@@ -399,6 +399,57 @@ TEST(appid_http_session, set_req_body_field)
     STRCMP_EQUAL(field->c_str(), "abc");
 }
 
+// teardown and eviction release the cached total, so it must always equal what was charged
+static void check_cached_total(const AppIdHttpSession* hsession, size_t baseline)
+{
+    CHECK_EQUAL(flow.get_mem_usage() - baseline,
+        hsession->memory_usage() - sizeof(AppIdHttpSession));
+}
+
+TEST(appid_http_session, cached_metadata_total_matches_flow_charge)
+{
+    const size_t baseline = flow.get_mem_usage();
+    AppidChangeBits change_bits;
+
+    // replacement that grows, shrinks to an inline string, and grows again
+    mock_hsession->set_field(REQ_AGENT_FID, new std::string(64, 'a'), change_bits);
+    check_cached_total(mock_hsession, baseline);
+    mock_hsession->set_field(REQ_AGENT_FID, new std::string(4096, 'b'), change_bits);
+    check_cached_total(mock_hsession, baseline);
+    mock_hsession->set_field(REQ_AGENT_FID, new std::string("c"), change_bits);
+    check_cached_total(mock_hsession, baseline);
+    const std::string agent(300, 'd');
+    mock_hsession->set_field(REQ_AGENT_FID, (const uint8_t*)agent.data(), agent.size(), change_bits);
+    check_cached_total(mock_hsession, baseline);
+    mock_hsession->set_field(REQ_AGENT_FID, (const uint8_t*)"e", 1, change_bits);
+    check_cached_total(mock_hsession, baseline);
+
+    // url built from host and uri, then rebuilt with a longer uri
+    mock_hsession->set_field(REQ_HOST_FID, new std::string(40, 'h'), change_bits);
+    mock_hsession->set_field(REQ_URI_FID, new std::string(40, 'u'), change_bits);
+    mock_hsession->update_url(change_bits);
+    check_cached_total(mock_hsession, baseline);
+    mock_hsession->set_field(REQ_URI_FID, new std::string(500, 'v'), change_bits);
+    mock_hsession->update_url(change_bits);
+    check_cached_total(mock_hsession, baseline);
+
+    // request body appends grow the field; a full body resets it on the next piece
+    const std::string piece(100, 'p');
+    for (int i = 0; i < 5; i++)
+    {
+        mock_hsession->set_req_body_field(REQ_BODY_FID, (const uint8_t*)piece.data(),
+            piece.size(), change_bits);
+        check_cached_total(mock_hsession, baseline);
+    }
+    mock_hsession->set_rcvd_full_req_body(true);
+    mock_hsession->set_req_body_field(REQ_BODY_FID, (const uint8_t*)"q", 1, change_bits);
+    check_cached_total(mock_hsession, baseline);
+
+    mock_hsession->clear_all_fields();
+    CHECK_EQUAL(baseline, flow.get_mem_usage());
+    CHECK_EQUAL(sizeof(AppIdHttpSession), mock_hsession->memory_usage());
+}
+
 int main(int argc, char** argv)
 {
     int rc = CommandLineTestRunner::RunAllTests(argc, argv);

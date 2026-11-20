@@ -804,7 +804,8 @@ TEST_CASE ("flow-owned contexts are charged to the flow", "[file_flows][mem]")
     const size_t baseline = flow.get_mem_usage();
 
     auto* ff = new FileFlows(&flow);
-    ff->set_file_policy(new FilePolicyBase);
+    auto* policy = new FilePolicyBase;
+    ff->set_file_policy(policy);
 
     FFTestAccessor::find_main(*ff, SNORT_FILE_START);
     CHECK(flow.get_mem_usage() == baseline + sizeof(FileContext));
@@ -815,6 +816,7 @@ TEST_CASE ("flow-owned contexts are charged to the flow", "[file_flows][mem]")
 
     delete ff;
     CHECK(flow.get_mem_usage() == baseline);
+    FilePolicyBase::delete_file_policy(policy);
 }
 
 #endif // UNIT_TEST

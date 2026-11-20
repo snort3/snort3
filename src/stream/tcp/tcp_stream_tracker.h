@@ -348,6 +348,9 @@ public:
 
     bool client_tracker;
     bool midstream_initial_ack_flush = false;
+    // sizes of the owned reassemblers, recorded at allocation; these fill padding
+    uint8_t reassembler_mem = 0;
+    uint8_t oaitw_reassembler_mem = 0;
 
 // FIXIT-L make these non-public
     TcpNormalizerPolicy normalizer;
@@ -356,7 +359,6 @@ public:
     TcpReassembler* oaitw_reassembler = nullptr;
     TcpSession* session = nullptr;
     TcpAlerts tcp_alerts;
-    size_t helper_mem = 0;   // charged to the flow by sync_helper_mem()
 
     uint64_t bytes_skipped = 0;    // number of bytes skipped in the stream
     uint64_t bytes_missing = 0;    // number of bytes missing in the stream
@@ -390,6 +392,7 @@ private:
     uint8_t mac_addr[6] = { };
     uint8_t tcp_options_len = 0;
     bool iss_set = false;       // ISS 0 is a valid ISN
+    uint16_t helper_mem = 0;    // charged to the flow by sync_helper_mem(); fills padding
     FlushPolicy flush_policy = STREAM_FLPOLICY_IGNORE;
     bool mac_addr_valid = false;
     bool fin_seq_set = false;  // FIXIT-M should be obviated by tcp state

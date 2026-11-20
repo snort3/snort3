@@ -86,6 +86,30 @@ HttpFlowData::HttpFlowData(Flow* flow, const HttpParaList* params_) :
     }
 }
 
+uint8_t* HttpFlowData::new_buf(uint32_t& size_field, uint32_t size)
+{
+    uint8_t* const buf = new uint8_t[size];
+    size_field = size;
+    if (owner_flow)
+        owner_flow->add_mem(size);
+    return buf;
+}
+
+void HttpFlowData::free_buf(uint8_t*& buf, uint32_t size)
+{
+    if (buf == nullptr)
+        return;
+    release(size);
+    delete[] buf;
+    buf = nullptr;
+}
+
+void HttpFlowData::release(uint32_t size)
+{
+    if (owner_flow)
+        owner_flow->sub_mem(size);
+}
+
 HttpFlowData::~HttpFlowData()
 {
 #ifdef REG_TEST

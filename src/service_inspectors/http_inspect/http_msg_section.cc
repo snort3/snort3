@@ -53,6 +53,15 @@ const Field& HttpMsgSection::get_tmp_buffer(const HttpBufferInfo& buf)
     return get_http_tmp_buffer(buf, this);
 }
 
+void HttpMsgSection::track_mem(size_t bytes)
+{
+    if (flow)
+    {
+        flow->add_mem(bytes);
+        tracked_mem += bytes;
+    }
+}
+
 HttpMsgSection::HttpMsgSection(const uint8_t* buffer, const uint16_t buf_size,
        HttpFlowData* session_data_, SourceId source_id_, bool buf_owner, Flow* flow_,
        const HttpParaList* params_) :

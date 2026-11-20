@@ -383,16 +383,20 @@ void TcpStreamTracker::update_stream_order(const TcpSegmentDescriptor& tsd, bool
 
 void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
 {
+    bool changed = false;
     if( oaitw_reassembler )
     {
         delete oaitw_reassembler;
         oaitw_reassembler = nullptr;
+        oaitw_reassembler_mem = 0;
+        changed = true;
     }
 
     if ( reassembler and flush_policy == reassembler->get_flush_policy() )
     {
         reassembler->init(!client_tracker, splitter);
-        sync_helper_mem();
+        if ( changed )
+            sync_helper_mem();
         return;
     }
 
@@ -403,8 +407,10 @@ void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
         {
             seglist.purge_segment_list();
             oaitw_reassembler = reassembler;
+            oaitw_reassembler_mem = reassembler_mem;
         }
         reassembler = new TcpReassemblerIgnore(is_server_tracker());
+        reassembler_mem = sizeof(TcpReassemblerIgnore);
     }
     else if ( flush_policy == STREAM_FLPOLICY_ON_DATA )
     {
@@ -413,6 +419,7 @@ void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
         delete reassembler;
 
         reassembler = new TcpReassemblerIps(*this, seglist);
+        reassembler_mem = sizeof(TcpReassemblerIps);
         reassembler->init(!client_tracker, splitter);
     }
     else
@@ -422,24 +429,26 @@ void TcpStreamTracker::update_flush_policy(StreamSplitter* splitter)
         delete reassembler;
 
         reassembler = new TcpReassemblerIds(*this, seglist);
+        reassembler_mem = sizeof(TcpReassemblerIds);
         reassembler->init(!client_tracker, splitter);
     }
     sync_helper_mem();
 }
 
-// The first reassembler is created before the session is known, so reconcile a
-// running total rather than charging each allocation.
+static_assert(sizeof(TcpReassemblerIgnore) <= UINT8_MAX and sizeof(TcpReassemblerIps) <= UINT8_MAX
+    and sizeof(TcpReassemblerIds) <= UINT8_MAX, "reassembler sizes are recorded in uint8_t");
+static_assert(2 * UINT8_MAX + sizeof(TcpOverlapState) <= UINT16_MAX, "helper_mem is a uint16_t");
+
+// The first reassembler is created before the session is known, so the charge
+// is reconciled when ownership changes and once the session's flow is set up.
 void TcpStreamTracker::sync_helper_mem()
 {
     Flow* flow = session ? session->flow : nullptr;
     if ( !flow )
         return;
 
-    size_t now = seglist.tos ? sizeof(TcpOverlapState) : 0;
-    if ( reassembler )
-        now += reassembler->mem_size();
-    if ( oaitw_reassembler )
-        now += oaitw_reassembler->mem_size();
+    const size_t now = reassembler_mem + oaitw_reassembler_mem +
+        (seglist.tos ? sizeof(TcpOverlapState) : 0);
 
     if ( now > helper_mem )
         flow->add_mem(now - helper_mem);

@@ -181,7 +181,10 @@ public:
     
 protected:
 
-    size_t metadata_mem_usage() const;
+    size_t metadata_mem_usage() const
+    { return metadata_bytes; }
+    void update_field_mem(size_t before, const std::string* field,
+        bool coexisted = false);
     static size_t string_mem_usage(const std::string* str)
     {
         if (!str)
@@ -223,6 +226,8 @@ protected:
     bool is_payload_processed = false;
     bool rcvd_full_req_body = false;
     bool is_tunnel = false;
+    // last, so the offsets of fields read by separately built plugins don't move
+    size_t metadata_bytes = 0;   // heap held by meta_data, charged to the flow
 };
 
 #endif

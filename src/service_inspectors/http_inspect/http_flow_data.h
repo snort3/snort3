@@ -116,28 +116,11 @@ private:
     void trailer_prep(HttpCommon::SourceId source_id);
     void garbage_collect();
 
-    // size_field records the charged size
-    uint8_t* new_buf(uint32_t& size_field, uint32_t size)
-    {
-        uint8_t* const buf = new uint8_t[size];
-        size_field = size;
-        if (owner_flow)
-            owner_flow->add_mem(size);
-        return buf;
-    }
-    void free_buf(uint8_t*& buf, uint32_t size)
-    {
-        if (buf == nullptr)
-            return;
-        release(size);
-        delete[] buf;
-        buf = nullptr;
-    }
-    void release(uint32_t size)
-    {
-        if (owner_flow)
-            owner_flow->sub_mem(size);
-    }
+    // Buffers owned here are charged to owner_flow. Out of line: they are called
+    // from several reassembly and decompression paths. size_field records the charged size.
+    uint8_t* new_buf(uint32_t& size_field, uint32_t size);
+    void free_buf(uint8_t*& buf, uint32_t size);
+    void release(uint32_t size);
 
     // 0 element refers to client request, 1 element refers to server response
 

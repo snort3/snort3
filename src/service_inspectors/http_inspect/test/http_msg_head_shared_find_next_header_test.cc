@@ -174,6 +174,14 @@ void HttpMsgSection::create_event(int event_id)
 
 bool HttpMsgSection::run_detection(snort::Packet*) { return false; }
 void HttpMsgSection::clear() {}
+void HttpMsgSection::track_mem(size_t bytes)
+{
+    if (flow)
+    {
+        flow->add_mem(bytes);
+        tracked_mem += bytes;
+    }
+}
 const Field& HttpMsgSection::classic_normalize(const Field& raw, Field&,
     bool, const HttpParaList::UriParam&) { return raw; }
 

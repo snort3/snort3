@@ -142,15 +142,9 @@ protected:
     const Field& classic_normalize(const Field& raw, Field& norm,
         bool do_path, const HttpParaList::UriParam& uri_param);
 
-    // Charges the flow for buffers this section owns; the destructor releases them
-    void track_mem(size_t bytes)
-    {
-        if (flow)
-        {
-            flow->add_mem(bytes);
-            tracked_mem += bytes;
-        }
-    }
+    // Charges the flow for buffers this section owns; the destructor releases them.
+    // Out of line: it is called from many section parsing paths.
+    void track_mem(size_t bytes);
 #ifdef REG_TEST
     void print_section_title(FILE* output, const char* title) const;
     void print_section_wrapup(FILE* output) const;

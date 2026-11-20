@@ -42,6 +42,24 @@ using namespace snort;
 
 static THREAD_LOCAL uint32_t appid_flow_data_id = 0;
 
+size_t AppIdSessionApi::dynamic_mem_usage() const
+{
+    size_t bytes = http_sessions_mem_usage();
+    for (const auto& ds : dsessions)
+        bytes += ds.second->memory_usage();
+    if (dsession)
+        bytes += dsession->memory_usage();
+    return bytes;
+}
+
+size_t AppIdSessionApi::http_sessions_mem_usage() const
+{
+    size_t bytes = 0;
+    for (const auto& hs : hsessions)
+        bytes += hs->memory_usage();
+    return bytes;
+}
+
 AppIdSessionApi::AppIdSessionApi(const AppIdSession* asd, const SfIp& ip) :
     asd(asd), initiator_ip(ip)
 { }

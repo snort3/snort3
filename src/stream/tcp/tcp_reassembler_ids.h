@@ -40,9 +40,6 @@ public:
         : TcpReassemblerBase(trk, sl)
     { }
 
-    size_t mem_size() const override
-    { return sizeof(*this); }
-
     ~TcpReassemblerIds() override
     { }
 
