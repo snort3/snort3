@@ -43,6 +43,7 @@
 #include "flow/ha_module.h"
 #include "framework/module.h"
 #include "framework/reload_survivor_subscriptions_impl.h"
+#include "hash/hashes.h"
 #include "host_tracker/host_tracker_module.h"
 #include "host_tracker/host_cache_module.h"
 #include "js_norm/js_norm_module.h"
@@ -2304,7 +2305,19 @@ bool FilePolicyModule::set(const char* fqn, Value& v, SnortConfig*)
         file_rule.when.type_id = v.get_uint32();
 
     else if ( v.is("sha256") )
-        file_rule.when.sha256 = v.get_string();
+    {
+        const size_t sha256_hex_len = 2 * SHA256_HASH_SIZE;
+        const std::string sha = v.get_string();
+
+        if ( sha.size() != sha256_hex_len or
+            sha.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos )
+        {
+            ParseError("%s - sha256 must be %zu hexadecimal digits", fqn, sha256_hex_len);
+            return false;
+        }
+
+        file_rule.when.sha256 = sha;
+    }
 
     else if ( v.is("verdict") )
         file_rule.use.verdict = (FileVerdict)v.get_uint8();
@@ -2491,5 +2504,64 @@ TEST_CASE("IPS action variable end rejects duplicate action variable", "[IpsModu
     CHECK(get_parse_errors() == 1);
 
     set_ips_policy(static_cast<IpsPolicy*>(nullptr));
+}
+
+TEST_CASE("file policy rule rejects malformed sha256", "[FilePolicyModule]")
+{
+    NetworkPolicy network_policy;
+    set_network_policy(&network_policy);
+
+    FilePolicyModule module;
+
+    const char* const digests[] =
+    {
+        "",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg"
+    };
+
+    for ( const char* digest : digests )
+    {
+        reset_parse_errors();
+
+        Value sha(digest);
+        sha.set(&file_when_params[1]);
+
+        const bool accepted = module.set("file_policy.rules.when.sha256", sha, nullptr);
+        CHECK(!accepted);
+        CHECK(get_parse_errors() == 1);
+    }
+
+    set_network_policy(static_cast<NetworkPolicy*>(nullptr));
+}
+
+TEST_CASE("file policy rule accepts a 64 digit sha256 in any case", "[FilePolicyModule]")
+{
+    NetworkPolicy network_policy;
+    set_network_policy(&network_policy);
+
+    FilePolicyModule module;
+
+    const char* const digests[] =
+    {
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789ABCDEF"
+    };
+
+    for ( const char* digest : digests )
+    {
+        reset_parse_errors();
+
+        Value sha(digest);
+        sha.set(&file_when_params[1]);
+
+        const bool accepted = module.set("file_policy.rules.when.sha256", sha, nullptr);
+        CHECK(accepted);
+        CHECK(get_parse_errors() == 0);
+    }
+
+    set_network_policy(static_cast<NetworkPolicy*>(nullptr));
 }
 #endif
