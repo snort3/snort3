@@ -763,9 +763,6 @@ void Shell::install(const char* name, const Command* c)
             lua_setfield(lua, -2, cmds[k].name);
             k++;
         }
-
-        lua_pop(lua, 1);
-        return;
     }
 
     lua_getfield(lua, -1, name);
