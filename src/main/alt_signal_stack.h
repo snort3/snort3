@@ -33,6 +33,7 @@
 #if defined(__SANITIZE_ADDRESS__)
 #define ALT_SIGNAL_STACK_ASAN 1
 #elif defined(__has_feature)
+// cppcheck-suppress syntaxError ; cppcheck models defined(__has_feature) as an object-like macro
 #if __has_feature(address_sanitizer)
 #define ALT_SIGNAL_STACK_ASAN 1
 #endif
