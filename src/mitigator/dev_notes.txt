@@ -155,8 +155,10 @@ the default value is returned or the exception propagates.
 
 ==== External Script Execution
 
-The `exec` option configures a path to an external script that is
-invoked on each mitigated signal (Ignore, Block, or Drop — not Abort):
+The `exec` option configures a comma-separated executable path and
+optional arguments invoked on each mitigated signal (Ignore, Block,
+or Drop — not Abort). The Snort PID is always appended as the last
+argument.
 
     mitigator =
     {
@@ -164,16 +166,34 @@ invoked on each mitigated signal (Ignore, Block, or Drop — not Abort):
         modules = { ... }
     }
 
+    -- with additional arguments:
+    mitigator =
+    {
+        exec = './notify.sh,--mitigated',
+        modules = { ... }
+    }
+
+The comma delimiter splits the value into argv tokens. The first
+token is the executable path; the remaining tokens are arguments
+passed before the PID. Empty tokens between or after commas (e.g.
+`./script,,--flag` or `./script,--flag,`) are preserved as empty
+arguments. A leading comma produces an empty executable path, which
+disables notifications with a parse warning at startup.
+
 **Architecture**
 
-A persistent child process (`snort_mitigator`) is forked at config time
-from `MitigatorModule::end()`. The child blocks on a Unix socket waiting
-for notifications. On each mitigated signal, the parent sends the Snort
-PID over the socket. The child then fork+exec's the configured script
-with the PID as its sole argument.
+A persistent child process is forked at config time from
+`MitigatorModule::end()`. On Linux, the child sets its process name
+to `snort3_sig_exec` via `prctl(PR_SET_NAME)` so it is distinguishable
+from the main Snort process in tools like `ps` and `pidof`. The child
+redirects stdin/stdout to /dev/null, sets umask(077), resets SIGCHLD
+to SIG_DFL, and blocks on a Unix socket waiting for notifications.
+
+On each mitigated signal, the parent sends the Snort PID over the
+socket. The child then fork+exec's the configured script with the
+PID as the last argument.
 
 * The child inherits the parent's privileges at fork time.
-* The child resets SIGCHLD to SIG_DFL to correctly waitpid on scripts.
 * The child is a persistent process (~20-30 KB overhead). It avoids
   forking on the packet-processing path during signal recovery.
 * The script path is configured in `snort.lua`.
@@ -185,10 +205,10 @@ with the PID as its sole argument.
 
 **Script interface**
 
-The script receives the Snort PID as its sole argument. It is
-responsible for collecting whatever crash data it needs (e.g. reading
-backtrace output from stderr, gathering version information from the
-host).
+The script receives the Snort PID as its last argument, preceded by
+any additional arguments from the `exec` value. It is responsible for
+collecting whatever crash data it needs (e.g. reading backtrace output
+from stderr, gathering version information from the host).
 
 ==== AppID Policy
 

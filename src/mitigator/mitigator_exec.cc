@@ -32,6 +32,10 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <vector>
 
 #include "log/messages.h"
@@ -152,6 +156,9 @@ static bool fork_child()
     if ( pid == 0 )
     {
         close(fds[0]);
+#ifdef __linux__
+        prctl(PR_SET_NAME, "snort3_sig_exec");
+#endif
         // cppcheck-suppress ignoredReturnValue
         freopen("/dev/null", "r", stdin);
         // cppcheck-suppress ignoredReturnValue
@@ -163,6 +170,11 @@ static bool fork_child()
         sigemptyset(&sa.sa_mask);
         sa.sa_flags = 0;
         sigaction(SIGCHLD, &sa, nullptr);
+        sigaction(SIGABRT, &sa, nullptr);
+        sigaction(SIGSEGV, &sa, nullptr);
+        sigaction(SIGBUS, &sa, nullptr);
+        sigaction(SIGILL, &sa, nullptr);
+        sigaction(SIGFPE, &sa, nullptr);
 
         child_loop(fds[1], tokens);
         _exit(0);
@@ -206,7 +218,16 @@ void mitigator_exec_notify(uint32_t pid)
 
     char buf[16];
     int len = snprintf(buf, sizeof(buf), "%u\n", pid);
-    send(s_socket_fd, buf, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+    ssize_t rc = send(s_socket_fd, buf, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+
+    if ( rc < 0 and errno != EAGAIN and errno != EWOULDBLOCK and errno != EINTR )
+    {
+        WarningMessage("snort_mitigator: notification failed, "
+            "child process may have exited; disabling exec notifications\n");
+        close(s_socket_fd);
+        s_socket_fd = -1;
+        s_child_pid = 0;
+    }
 }
 
 void mitigator_exec_shutdown()
