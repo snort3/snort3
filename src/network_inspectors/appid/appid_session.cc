@@ -651,7 +651,7 @@ void AppIdSession::examine_ssl_metadata(AppidChangeBits& change_bits, bool parti
         }
     }
     else if (tsession->is_tls_host_mismatched() and
-            (api.get_tls_host() and (strcmp(api.get_tls_host(), tsession->get_tls_host()) != 0)))
+            (api.get_tls_host() and tsession->get_tls_host() and (strcmp(api.get_tls_host(), tsession->get_tls_host()) != 0)))
     {
         api.set_tls_host(tsession->get_tls_host());
         api.set_tls_sni(tsession->get_tls_sni());
