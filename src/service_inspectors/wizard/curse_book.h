@@ -64,7 +64,6 @@ private:
     std::vector<const CurseDetails*> non_tcp_curses;
     static std::vector<CurseDetails> curse_map;
 
-    static bool dce_udp_curse(const uint8_t* data, unsigned len, CurseTracker*);
     static bool dce_tcp_curse(const uint8_t* data, unsigned len, CurseTracker*);
     static bool dce_smb_curse(const uint8_t* data, unsigned len, CurseTracker*);
     static bool mms_curse(const uint8_t* data, unsigned len, CurseTracker*);
@@ -73,6 +72,7 @@ private:
 #ifdef CATCH_TEST_BUILD
 public:
 #endif
+    static bool dce_udp_curse(const uint8_t* data, unsigned len, CurseTracker*);
     static bool socks_curse(const uint8_t* data, unsigned len, CurseTracker*);
     static bool ssl_v2_curse(const uint8_t* data, unsigned len, CurseTracker*);
 };

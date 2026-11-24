@@ -35,6 +35,7 @@ endif (STATIC_INSPECTORS)
 add_catch_test(curses_test
     NO_TEST_SOURCE
     SOURCES
+        dce_curse.cc
         ssl_curse.cc
         socks_curse.cc
 )
