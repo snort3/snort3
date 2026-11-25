@@ -234,6 +234,15 @@ static bool section_exhausted(const HttpCutter* cutter, ScanResult cut_result)
     }
 }
 
+static void count_once_per_request(bool& counted, PEG_COUNT peg)
+{
+    if (!counted)
+    {
+        counted = true;
+        HttpModule::increment_peg_counts(peg);
+    }
+}
+
 void HttpStreamSplitter::capture_splitter_snapshot(HttpFlowData* session_data,
     const HttpCutter* cutter, ScanResult cut_result, SectionType type, const Flow* flow,
     const uint8_t* data, uint32_t cut_length, bool capture_300, bool check_299,
@@ -295,11 +304,11 @@ void HttpStreamSplitter::capture_splitter_snapshot(HttpFlowData* session_data,
             data, cut_length);
         if (current > static_cast<uint32_t>(my_inspector->params->max_request_line_length))
         {
+            count_once_per_request(session_data->request_line_length_counted,
+                PEG_MAX_REQUEST_LINE_EXCEEDED);
+
             if (report_path == ReportPath::WireSnapshot)
             {
-                if (terminal)
-                    HttpModule::increment_peg_counts(PEG_MAX_REQUEST_LINE_EXCEEDED);
-
                 if (session_data->events[SRC_CLIENT]->create_event_if_new(
                     HttpEnums::EVENT_REQUEST_LINE_LENGTH_TOO_LONG))
                 {
@@ -329,21 +338,11 @@ void HttpStreamSplitter::capture_splitter_snapshot(HttpFlowData* session_data,
         const uint32_t current = compute_request_size(session_data, type, report_section_size);
         if (current > static_cast<uint32_t>(my_inspector->params->max_request_size))
         {
+            count_once_per_request(session_data->request_size_counted,
+                PEG_MAX_REQUEST_SIZE_EXCEEDED);
+
             if (report_path == ReportPath::WireSnapshot)
             {
-                if (terminal)
-                {
-                    // on the request line transaction[SRC_CLIENT] is the previous request's
-                    if (type == SEC_REQUEST)
-                        HttpModule::increment_peg_counts(PEG_MAX_REQUEST_SIZE_EXCEEDED);
-                    else
-                    {
-                        HttpTransaction* const txn = session_data->transaction[SRC_CLIENT];
-                        if (txn == nullptr or txn->claim_size_298_count())
-                            HttpModule::increment_peg_counts(PEG_MAX_REQUEST_SIZE_EXCEEDED);
-                    }
-                }
-
                 if (session_data->events[SRC_CLIENT]->create_event_if_new(
                     HttpEnums::EVENT_REQUEST_SIZE_TOO_LONG))
                 {

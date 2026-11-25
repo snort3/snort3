@@ -23,10 +23,13 @@
 #include "config.h"
 #endif
 
+#include <cstring>
 #include <string>
 #include <vector>
 
+#include "detection/detection_timeline.h"
 #include "detection/ips_context.h"
+#include "main/thread_config.h"
 #include "pub_sub/http_transaction_end_event.h"
 #include "pub_sub/http_form_data_event.h"
 #include "service_inspectors/http_inspect/http_common.h"
@@ -53,6 +56,16 @@ using namespace HttpEnums;
 namespace
 {
     IpsContextData* test_context_data = nullptr;
+    HttpFlowData* scan_flow_data = nullptr;
+    IpsContext* scan_next_context = nullptr;
+    PegCount line_count_base = 0;
+    PegCount size_count_base = 0;
+
+    PegCount line_count()
+    { return HttpModule::get_peg_counts(PEG_MAX_REQUEST_LINE_EXCEEDED) - line_count_base; }
+
+    PegCount size_count()
+    { return HttpModule::get_peg_counts(PEG_MAX_REQUEST_SIZE_EXCEEDED) - size_count_base; }
 }
 
 namespace snort
@@ -64,7 +77,13 @@ FlowData::FlowData(unsigned) : id(0)
 FlowData::~FlowData() = default;
 FlowDataStore::~FlowDataStore() = default;
 int DetectionEngine::queue_event(unsigned int, unsigned int) { return 0; }
-IpsContext* DetectionEngine::get_next_context() { return nullptr; }
+DetectionEngine::DetectionEngine() { }
+DetectionEngine::~DetectionEngine() { }
+Packet* DetectionEngine::set_next_packet(const Packet*, Flow*) { return nullptr; }
+void DetectionEngine::enable_content(Packet*) { }
+void ThreadConfig::preemptive_kick() { }
+THREAD_LOCAL bool TimeProfilerStats::enabled = false;
+IpsContext* DetectionEngine::get_next_context() { return scan_next_context; }
 void DetectionEngine::wait_for_context() { }
 IpsContextData* DetectionEngine::get_data(unsigned) { return test_context_data; }
 IpsContextData* DetectionEngine::get_data(unsigned, IpsContext*) { return test_context_data; }
@@ -72,6 +91,8 @@ void DetectionEngine::set_data(unsigned, IpsContextData* context_data)
 { test_context_data = context_data; }
 void IpsContext::set_context_data(unsigned, IpsContextData* context_data)
 { test_context_data = context_data; }
+IpsContext::IpsContext(unsigned) { }
+IpsContext::~IpsContext() = default;
 fd_status_t File_Decomp_StopFree(fd_session_t*) { return File_Decomp_OK; }
 uint32_t str_to_hash(const uint8_t *, size_t) { return 0; }
 FlowData* FlowDataStore::get(unsigned) const { return nullptr; }
@@ -166,10 +187,15 @@ void HttpInspect::eval(snort::Packet*, HttpCommon::SourceId, const uint8_t*, uin
 void HttpInspect::clear(snort::Packet*) { }
 bool HttpInspect::get_buf(snort::InspectionBuffer::Type, snort::Packet*, snort::InspectionBuffer&) { return false; }
 const uint8_t* HttpInspect::adjust_log_packet(snort::Packet*, uint16_t&) { return nullptr; }
-StreamSplitter::Status HttpStreamSplitter::scan(snort::Packet*, const uint8_t*, uint32_t, uint32_t, uint32_t*)
-{ return StreamSplitter::FLUSH; }
-StreamSplitter::Status HttpStreamSplitter::scan(snort::Flow*, const uint8_t*, uint32_t, uint32_t*, Packet*)
-{ return StreamSplitter::FLUSH; }
+void HttpInspect::process(const uint8_t*, const uint16_t, Flow* const, SourceId, bool, Packet*) const
+{ }
+HttpFlowData* HttpInspect::http_get_flow_data(const Flow*) { return scan_flow_data; }
+void HttpInspect::http_set_flow_data(Flow*, HttpFlowData* flow_data) { scan_flow_data = flow_data; }
+void HttpInspect::create_event(unsigned, Flow*, const HttpFlowData&, SourceId, int) { }
+void HttpInspect::notify_inspection_issue(unsigned, Flow*, int) { }
+TimelinePacketKind::TimelinePacketKind(const Packet*, const char*, const char*) :
+    prev_packet(nullptr), prev_kind(nullptr), prev_source(nullptr) { }
+TimelinePacketKind::~TimelinePacketKind() = default;
 const snort::StreamBuffer HttpStreamSplitter::reassemble(snort::Flow*, unsigned, unsigned, const
     uint8_t*, unsigned, uint32_t, unsigned&)
 {
@@ -181,6 +207,7 @@ void HttpStreamSplitter::prep_partial_flush(const snort::Flow*, uint32_t, uint32
     HttpEnums::PartialFlushType) { }
 
 THREAD_LOCAL PegCount HttpModule::peg_counts[PEG_COUNT_MAX] = { };
+THREAD_LOCAL ProfileStats HttpModule::http_profile;
 
 TEST_GROUP(http_transaction_test)
 {
@@ -899,6 +926,99 @@ TEST(http_transaction_test, interim_status_replacement_null_status_no_crash)
     section_type[SRC_SERVER] = SEC_STATUS;
     CHECK(trans == HttpTransaction::attach_my_transaction(flow_data, SRC_SERVER, flow));
     CHECK_EQUAL(0, HttpUnitTestSetup::archive_status_length(trans));
+}
+
+TEST_GROUP(http_request_limit_count_test)
+{
+    Flow* const flow = new Flow;
+    HttpParaList params;
+    HttpFlowData* flow_data = nullptr;
+
+    void setup() override
+    {
+        flow->gadget = new HttpInspect(&params);
+        flow_data = new HttpFlowData(flow, &params);
+        scan_flow_data = flow_data;
+        scan_next_context = new IpsContext;
+        line_count_base = HttpModule::get_peg_counts(PEG_MAX_REQUEST_LINE_EXCEEDED);
+        size_count_base = HttpModule::get_peg_counts(PEG_MAX_REQUEST_SIZE_EXCEEDED);
+    }
+
+    void teardown() override
+    {
+        delete flow_data;
+        scan_flow_data = nullptr;
+        delete scan_next_context;
+        scan_next_context = nullptr;
+        delete test_context_data;
+        test_context_data = nullptr;
+        delete flow->gadget;
+        delete flow;
+    }
+
+    StreamSplitter::Status scan(const char* text)
+    {
+        uint32_t flush_offset = 0;
+        return static_cast<HttpInspect*>(flow->gadget)->get_splitter(true)->scan(flow,
+            reinterpret_cast<const uint8_t*>(text), strlen(text), &flush_offset);
+    }
+
+    void expect_headers()
+    {
+        HttpUnitTestSetup::get_section_type(flow_data)[SRC_CLIENT] = SEC_REQUEST;
+        CHECK_TRUE(HttpTransaction::attach_my_transaction(flow_data, SRC_CLIENT, flow) != nullptr);
+        HttpUnitTestSetup::get_type_expected(flow_data)[SRC_CLIENT] = SEC_HEADER;
+    }
+};
+
+// Regression for request limit violations not counted when the section never completes
+TEST(http_request_limit_count_test, request_line_counted_before_line_ends)
+{
+    params.max_request_line_length = 20;
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("GET /long-url-no-crlf"));
+    LONGS_EQUAL(1, line_count());
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("-still-no-crlf"));
+    LONGS_EQUAL(1, line_count());
+}
+
+TEST(http_request_limit_count_test, request_line_counted_once_per_request)
+{
+    params.max_request_line_length = 20;
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("GET /long-url-no-crlf"));
+    LONGS_EQUAL(1, line_count());
+    LONGS_EQUAL(StreamSplitter::FLUSH, scan(" HTTP/1.1\r\n"));
+    LONGS_EQUAL(1, line_count());
+    HttpUnitTestSetup::half_reset(flow_data, SRC_CLIENT);
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("GET /another-long-url"));
+    LONGS_EQUAL(2, line_count());
+}
+
+TEST(http_request_limit_count_test, request_size_counted_before_line_ends)
+{
+    params.max_request_size = 20;
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("GET /long-url-no-crlf"));
+    LONGS_EQUAL(1, size_count());
+}
+
+TEST(http_request_limit_count_test, request_size_counted_before_headers_end)
+{
+    params.max_request_size = 20;
+    expect_headers();
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("Host: example.com\r\nX-Pad: abc"));
+    LONGS_EQUAL(1, size_count());
+    LONGS_EQUAL(StreamSplitter::FLUSH, scan("\r\n\r\n"));
+    LONGS_EQUAL(1, size_count());
+}
+
+TEST(http_request_limit_count_test, request_size_counted_once_per_request)
+{
+    params.max_request_size = 20;
+    expect_headers();
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("Host: example.com\r\nX-Pad: abc"));
+    LONGS_EQUAL(StreamSplitter::FLUSH, scan("\r\n\r\n"));
+    HttpUnitTestSetup::half_reset(flow_data, SRC_CLIENT);
+    LONGS_EQUAL(StreamSplitter::SEARCH, scan("GET /long-url-no-crlf"));
+    LONGS_EQUAL(2, size_count());
 }
 
 int main(int argc, char** argv)

@@ -303,19 +303,23 @@ multiple cut() calls.
 
 ===== Peg counts for 298/299/300
 
-Only a terminal cutter result counts. capture_splitter_snapshot() counts
+298 and 299 are counted once per request by capture_splitter_snapshot(), at
+the first scan that finds the violation, on either report path. The count is
+not left to a later section because the request may never complete, abort or
+reach eval(): the flow can end first. HttpFlowData's request_size_counted and
+request_line_length_counted stop later scans of the same request from counting
+it again (298 spans the sections of a request) and half_reset() clears them for
+the next request. They live in the flow data because on the request line
+transaction[SRC_CLIENT] is null or the previous request's.
+
+300 counts only a terminal cutter result: capture_splitter_snapshot() counts
 SCAN_ABORT and a section exhausted at MAX_OCTETS, which call_cutter() aborts
 from the switch that runs after the capture, so the cutter result there is
 still SCAN_NOT_FOUND. Anything reaching SCAN_FOUND counts in the rebuilt
-section. A non-terminal WireSnapshot goes on to one of the two, so counting
-there counts the request twice. 298 spans the sections of a request, so
-claim_size_298_count() gives the count to one of them; 299 and 300 are scoped
-to a single section and need no arbiter. The abort path on the request line
-must not read transaction[SRC_CLIENT] -- it is null or the previous request's.
+section. A cutter-detected 300 on the wire path always ends in SCAN_ABORT.
 
 A count on the abort path has no matching alert when the abort loses it (see
-Known limitations), and a flow that dies mid request line is not counted at
-all.
+Known limitations).
 
 ===== Known limitations
 

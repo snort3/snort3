@@ -145,6 +145,8 @@ private:
     uint32_t num_good_chunks[2] = { 0, 0 };
     uint32_t octets_expected[2] = { 0, 0 };
     bool is_broken_chunk[2] = { false, false };
+    bool request_size_counted = false;
+    bool request_line_length_counted = false;
     uint64_t partial_flush_counter = 0;
 
     // *** StreamSplitter => Inspector (facts about the most recent message section)

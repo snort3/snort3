@@ -193,6 +193,8 @@ void HttpFlowData::half_reset(SourceId source_id)
         type_expected[SRC_CLIENT] = SEC_REQUEST;
         expected_trans_num[SRC_CLIENT]++;
         method_id = METH__NOT_PRESENT;
+        request_size_counted = false;
+        request_line_length_counted = false;
     }
     else
     {

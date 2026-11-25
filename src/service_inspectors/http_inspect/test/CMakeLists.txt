@@ -107,8 +107,11 @@ add_cpputest( http_transaction_test
     SOURCES
         ../http_compress_stream.cc
         ../http_context_data.cc
+        ../http_cutter.cc
         ../http_field.cc
         ../http_flow_data.cc
+        ../http_stream_splitter_scan.cc
+        ../http_tables.cc
         ../http_test_input.cc
         ../http_test_manager.cc
         ../http_transaction.cc
