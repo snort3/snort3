@@ -55,7 +55,7 @@ public:
     bool end(const char*, int, snort::SnortConfig*) override;
 
     // used to create default binder
-    void add(const char* service, const char* type);
+    void add(const char* service, const char* type, unsigned protos = 0);
     void add(unsigned proto, const char* type);
 
     const PegInfo* get_pegs() const override;

@@ -54,12 +54,12 @@ THREAD_LOCAL ProfileStats bindPerfStats;
 // helpers
 //-------------------------------------------------------------------------
 
-static Inspector* get_gadget(const SnortProtocolId protocol_id)
+static Inspector* get_gadget(const SnortProtocolId protocol_id, PktType type)
 {
     if (protocol_id == UNKNOWN_PROTOCOL_ID)
         return nullptr;
 
-    return InspectorManager::get_service_inspector(protocol_id);
+    return InspectorManager::get_service_inspector(protocol_id, type);
 }
 
 static std::string to_string(const sfip_var_t* list)
@@ -149,23 +149,29 @@ static std::string to_string(const BindWhen::Role& role)
 
 static std::string proto_to_string(unsigned proto)
 {
-    switch(proto)
+    if ( proto == PROTO_BIT__ANY_TYPE )
+        return "any";
+
+    static const std::pair<unsigned, const char*> names[] =
     {
-        case PROTO_BIT__IP:
-            return "ip";
-        case PROTO_BIT__ICMP:
-            return "icmp";
-        case PROTO_BIT__TCP:
-            return "tcp";
-        case PROTO_BIT__UDP:
-            return "udp";
-        case PROTO_BIT__USER:
-            return "user";
-        case PROTO_BIT__FILE:
-            return "file";
-        default:
-            return "";
+        { PROTO_BIT__IP, "ip" }, { PROTO_BIT__ICMP, "icmp" }, { PROTO_BIT__TCP, "tcp" },
+        { PROTO_BIT__UDP, "udp" }, { PROTO_BIT__USER, "user" }, { PROTO_BIT__FILE, "file" },
+    };
+
+    // a mask may hold several protos (eg tcp | user)
+    std::string str;
+
+    for ( const auto& n : names )
+    {
+        if ( !(proto & n.first) )
+            continue;
+
+        if ( !str.empty() )
+            str += " | ";
+
+        str += n.second;
     }
+    return str;
 }
 
 static std::string to_string(const BindUse::Action& action)
@@ -445,7 +451,7 @@ void Stuff::apply_service(Flow& flow)
         flow.set_data(data);
 
     if (!gadget)
-        gadget = get_gadget(flow.ssn_state.snort_protocol_id);
+        gadget = get_gadget(flow.ssn_state.snort_protocol_id, flow.pkt_type);
 
     if (gadget)
     {
@@ -473,7 +479,7 @@ void Stuff::apply_service(Flow& flow)
 void Stuff::apply_assistant(Flow& flow, const char* service)
 {
     if (!gadget)
-        gadget = InspectorManager::get_service_inspector(service);
+        gadget = InspectorManager::get_service_inspector(service, flow.pkt_type);
 
     if (gadget)
         flow.set_assistant_gadget(gadget);
@@ -794,7 +800,7 @@ void Binder::handle_flow_setup(Flow& flow, bool standby)
         {
             const SnortConfig* sc = SnortConfig::get_conf();
             const char* svc = sc->proto_ref->get_name(flow.ssn_state.snort_protocol_id);
-            if (svc and !InspectorManager::get_service_inspector(svc)
+            if (svc and !InspectorManager::get_service_inspector(svc, flow.pkt_type)
                 and InspectorManager::get_service_inspector("ssl")
                 and is_ssl_transport_service(svc))
             {

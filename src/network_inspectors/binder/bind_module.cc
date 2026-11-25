@@ -498,11 +498,18 @@ bool BinderModule::end(const char* fqn, int idx, SnortConfig* sc)
     return true;
 }
 
-void BinderModule::add(const char* svc, const char* type)
+void BinderModule::add(const char* svc, const char* type, unsigned protos)
 {
     binding.clear();
     binding.when.svc = svc;
     binding.when.add_criteria(BindWhen::Criteria::BWC_SVC);
+
+    if ( protos )
+    {
+        binding.when.protos = protos;
+        binding.when.add_criteria(BindWhen::Criteria::BWC_PROTO);
+    }
+
     binding.use.type = type;
     binding.use.name = type;
     commit_binding();

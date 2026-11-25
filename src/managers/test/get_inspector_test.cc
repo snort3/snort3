@@ -22,6 +22,7 @@
 #endif
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "main/policy.h"
@@ -29,6 +30,7 @@
 
 #include "packet_io/packet_tracer.h"
 #include "stream/base/stream_module.h"
+#define GET_INSPECTOR_TEST_PROTOCOL_REFERENCE
 #include "get_inspector_stubs.h"
 
 #include <CppUTest/CommandLineTestRunner.h>
@@ -117,6 +119,28 @@ NetworkPolicy* PolicyMap::get_user_network(uint64_t user_id) const
 }
 
 void clear_buffer_map() { }
+
+// real ids so the id-keyed service cache is built
+static std::unordered_map<std::string, SnortProtocolId> test_protocol_ids;
+
+// cppcheck-suppress functionStatic ; must match the real non-static ProtocolReference::find declaration
+SnortProtocolId ProtocolReference::find(const char* s) const
+{
+    auto it = test_protocol_ids.find(s);
+    return it == test_protocol_ids.end() ? UNKNOWN_PROTOCOL_ID : it->second;
+}
+
+// cppcheck-suppress functionStatic ; must match the real non-static ProtocolReference::add declaration
+SnortProtocolId ProtocolReference::add(const char* s)
+{
+    auto it = test_protocol_ids.find(s);
+    if ( it != test_protocol_ids.end() )
+        return it->second;
+
+    SnortProtocolId id = 100 + test_protocol_ids.size();
+    test_protocol_ids[s] = id;
+    return id;
+}
 
 SnortConfig::SnortConfig(const char*)
 {
@@ -219,11 +243,12 @@ struct TestApi
 {
     InspectApi* api;
 
-    TestApi(const char* name, InspectorType it, const char* svc)
+    TestApi(const char* name, InspectorType it, const char* svc, uint32_t proto_bits)
     {
         api = new InspectApi(test_api);
         api->base.name = name;
         api->type = it;
+        api->proto_bits = proto_bits;
         api->service = svc;
     }
     ~TestApi()
@@ -245,6 +270,7 @@ struct TestData
 
     const char* service = nullptr;
     const char* alias = nullptr;
+    uint32_t proto_bits = PROTO_BIT__NONE;
 
     TestModule* mod = nullptr;
     TestApi* api = nullptr;
@@ -264,12 +290,18 @@ static std::vector<TestData> tests =
     { "reputation", Module::CONTEXT, IT_PASSIVE, 10 },
     { "rna", Module::CONTEXT, IT_CONTROL, 20 },
 
-    { "http_inspect", Module::INSPECT, IT_SERVICE, 10, 11, "http" },
+    { "http_inspect", Module::INSPECT, IT_SERVICE, 10, 11, "http", nullptr, PROTO_BIT__PDU },
     // aliased inspectors must be after the unaliased instance
     { "http_inspect", Module::INSPECT, IT_SERVICE, 10, 11, "http", "http_inspect1011" },
     { "http_inspect", Module::INSPECT, IT_SERVICE, 10, 12, "http", "http_inspect1012" },
     { "http_inspect", Module::INSPECT, IT_SERVICE, 20, 21, "http", "http_inspect2021" },
     { "http_inspect", Module::INSPECT, IT_SERVICE, 20, 22, "http", "http_inspect2022" },
+
+    // one service, two transports, opposite order per policy
+    { "svc_tcp_a", Module::INSPECT, IT_SERVICE, 10, 11, "dcerpc", nullptr, PROTO_BIT__PDU },
+    { "svc_udp_a", Module::INSPECT, IT_SERVICE, 10, 11, "dcerpc", nullptr, PROTO_BIT__UDP },
+    { "svc_udp_b", Module::INSPECT, IT_SERVICE, 10, 12, "dcerpc", nullptr, PROTO_BIT__UDP },
+    { "svc_tcp_b", Module::INSPECT, IT_SERVICE, 10, 12, "dcerpc", nullptr, PROTO_BIT__PDU },
 
     { "back_orifice", Module::INSPECT, IT_NETWORK, 10, 12 },
     { "binder", Module::INSPECT, IT_PASSIVE, 10, 12 },
@@ -288,7 +320,7 @@ static void setup_test_data()
             continue;
 
         td.mod = new TestModule(td.name, td.use);
-        td.api = new TestApi(td.name, td.type, td.service);
+        td.api = new TestApi(td.name, td.type, td.service, td.proto_bits);
 
         td.plug = InspectorManager::get_interface(td.api->api);
         td.context = td.plug->get_context();
@@ -383,6 +415,81 @@ TEST(get_inspector_tests, basic)
     InspectorManager::configure(sc);
 
     validate(sc);
+}
+
+static void select_policy(const SnortConfig* sc, uint64_t npid, uint64_t ipid)
+{
+    TestData td { "", Module::INSPECT, IT_SERVICE, npid, ipid };
+    set_policies(sc, td);
+}
+
+static void check_shared_service(const SnortConfig* sc, const char* tcp, const char* udp)
+{
+    const TestData* td = get_data(tcp);
+    select_policy(sc, td->npid, td->ipid);
+
+    Inspector* tcp_ins = InspectorManager::get_inspector(tcp, Module::INSPECT);
+    Inspector* udp_ins = InspectorManager::get_inspector(udp, Module::INSPECT);
+    CHECK(tcp_ins);
+    CHECK(udp_ins);
+
+    SnortProtocolId id = sc->proto_ref->find("dcerpc");
+    CHECK(id != UNKNOWN_PROTOCOL_ID);
+
+    CHECK(InspectorManager::get_service_inspector(id, PktType::TCP) == tcp_ins);
+    CHECK(InspectorManager::get_service_inspector(id, PktType::UDP) == udp_ins);
+    CHECK(InspectorManager::get_service_inspector("dcerpc", PktType::TCP) == tcp_ins);
+    CHECK(InspectorManager::get_service_inspector("dcerpc", PktType::UDP) == udp_ins);
+    CHECK(InspectorManager::get_service_inspector(id, PktType::USER) == tcp_ins);
+
+    // no candidate handles icmp
+    CHECK(InspectorManager::get_service_inspector(id, PktType::ICMP) == nullptr);
+}
+
+TEST(get_inspector_tests, shared_service_selected_by_transport)
+{
+    instantiate(sc);
+
+    InspectorManager::prepare_map();
+    InspectorManager::configure(sc);
+
+    check_shared_service(sc, "svc_tcp_a", "svc_udp_a");
+    check_shared_service(sc, "svc_tcp_b", "svc_udp_b");
+}
+
+TEST(get_inspector_tests, unique_service_ignores_transport)
+{
+    instantiate(sc);
+
+    InspectorManager::prepare_map();
+    InspectorManager::configure(sc);
+
+    select_policy(sc, 10, 12);
+    Inspector* http = InspectorManager::get_inspector("http_inspect1012", Module::INSPECT);
+    CHECK(http);
+
+    CHECK(InspectorManager::get_service_inspector("http") == http);
+    CHECK(InspectorManager::get_service_inspector("http", PktType::TCP) == http);
+    CHECK(InspectorManager::get_service_inspector("http", PktType::UDP) == http);
+
+    CHECK(InspectorManager::get_service_inspector("none", PktType::TCP) == nullptr);
+    CHECK(InspectorManager::get_service_inspector(UNKNOWN_PROTOCOL_ID, PktType::TCP) == nullptr);
+}
+
+TEST(get_inspector_tests, same_transport_service_keeps_last)
+{
+    instantiate(sc);
+
+    InspectorManager::prepare_map();
+    InspectorManager::configure(sc);
+
+    // http_inspect and http_inspect1011 both serve http over pdu
+    select_policy(sc, 10, 11);
+    Inspector* last = InspectorManager::get_inspector("http_inspect1011", Module::INSPECT);
+    CHECK(last);
+
+    CHECK(InspectorManager::get_service_inspector("http") == last);
+    CHECK(InspectorManager::get_service_inspector("http", PktType::TCP) == last);
 }
 
 int main(int argc, char** argv)

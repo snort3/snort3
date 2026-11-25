@@ -23,6 +23,7 @@
 
 #include "inspector_manager.h"
 
+#include <algorithm>
 #include <cstring>
 #include <list>
 #include <thread>
@@ -1005,6 +1006,14 @@ static PHVector& get_flow_tracking(const SnortConfig* sc)
     return gp->flow;
 }
 
+struct ServiceCandidate
+{
+    Inspector* handler;
+    uint32_t proto_bits;
+};
+
+using ServiceCandidates = std::vector<ServiceCandidate>;
+
 struct ServicePig : public PolicyInspectorGroup
 {
     PHVector packet;
@@ -1014,8 +1023,9 @@ struct ServicePig : public PolicyInspectorGroup
     Inspector* binder = nullptr;
     Inspector* wizard = nullptr;
 
-    std::unordered_map<SnortProtocolId, Inspector*> inspector_cache_by_id;
-    std::unordered_map<std::string, Inspector*> inspector_cache_by_service;
+    // a service may have one inspector per transport (eg dcerpc)
+    std::unordered_map<SnortProtocolId, ServiceCandidates> inspector_cache_by_id;
+    std::unordered_map<std::string, ServiceCandidates> inspector_cache_by_service;
 
     void vectorize(SnortConfig*) override;
     void add_inspector_to_cache(const PHInstance*, SnortConfig*);
@@ -1023,15 +1033,54 @@ struct ServicePig : public PolicyInspectorGroup
 
 void ServicePig::add_inspector_to_cache(const PHInstance* p, SnortConfig* sc)
 {
-    const char* svc = p->get_api()->service;
+    const InspectApi* api = p->get_api();
+    const char* svc = api->service;
 
     if (p->get_type() == IT_SERVICE and svc and p->get_handler())
     {
+        const ServiceCandidate cand { p->get_handler(), api->proto_bits };
         SnortProtocolId id = sc->proto_ref->find(svc);
         if (id != UNKNOWN_PROTOCOL_ID)
-            inspector_cache_by_id[id] = p->get_handler();
-        inspector_cache_by_service[svc] = p->get_handler();
+            inspector_cache_by_id[id].emplace_back(cand);
+        inspector_cache_by_service[svc].emplace_back(cand);
     }
+}
+
+// tcp and user flows are inspected as pdus
+static uint32_t get_service_proto_bits(PktType type)
+{
+    switch ( type )
+    {
+    case PktType::TCP:
+        return PROTO_BIT__TCP | PROTO_BIT__PDU;
+
+    case PktType::USER:
+        return PROTO_BIT__USER | PROTO_BIT__PDU;
+
+    case PktType::NONE:
+    case PktType::MAX:
+        return PROTO_BIT__ALL;
+
+    default:
+        return BIT(to_utype(type));
+    }
+}
+
+// last configured match wins; the transport only filters
+static Inspector* select_service_inspector(const ServiceCandidates& cands, PktType type)
+{
+    if ( cands.empty() )
+        return nullptr;
+
+    if ( cands.size() == 1 or type == PktType::NONE )
+        return cands.back().handler;
+
+    const uint32_t bits = get_service_proto_bits(type);
+
+    auto it = std::find_if(cands.rbegin(), cands.rend(),
+        [bits](const ServiceCandidate& c) { return (c.proto_bits & bits) != 0; });
+
+    return it != cands.rend() ? it->handler : nullptr;
 }
 
 static void instantiate_default_binder(SnortConfig*, ServicePig*);
@@ -1198,20 +1247,22 @@ TrafficPig* InspectorManager::create_traffic_group()
 void InspectorManager::delete_group(TrafficPig* pig)
 { delete pig; }
 
-Inspector* InspectorManager::get_service_inspector(const char* s)
+Inspector* InspectorManager::get_service_inspector(const char* s, PktType type)
 {
     InspectionPolicy* pi = get_inspection_policy();
     assert(pi and pi->service_group);
-    auto g = pi->service_group->inspector_cache_by_service.find(s);
-    return (g != pi->service_group->inspector_cache_by_service.end()) ? g->second : nullptr;
+    const auto& cache = pi->service_group->inspector_cache_by_service;
+    auto g = cache.find(s);
+    return (g != cache.end()) ? select_service_inspector(g->second, type) : nullptr;
 }
 
-Inspector* InspectorManager::get_service_inspector(const SnortProtocolId protocol_id)
+Inspector* InspectorManager::get_service_inspector(const SnortProtocolId protocol_id, PktType type)
 {
     InspectionPolicy* pi = get_inspection_policy();
     assert(pi and pi->service_group);
-    auto g = pi->service_group->inspector_cache_by_id.find(protocol_id);
-    return (g != pi->service_group->inspector_cache_by_id.end()) ? g->second : nullptr;
+    const auto& cache = pi->service_group->inspector_cache_by_id;
+    auto g = cache.find(protocol_id);
+    return (g != cache.end()) ? select_service_inspector(g->second, type) : nullptr;
 }
 
 InspectSsnFunc InspectorManager::get_session(const char* name, uint16_t proto)
@@ -1361,6 +1412,17 @@ static void instantiate(const InspectApi* api, Module* mod, SnortConfig* sc, con
     pig->ilist.emplace_back(ppi);
 }
 
+// flow types served by an inspector with these proto bits
+static unsigned get_flow_protos(uint32_t proto_bits)
+{
+    unsigned protos = proto_bits & ~PROTO_BIT__PDU;
+
+    if ( proto_bits & PROTO_BIT__PDU )
+        protos |= PROTO_BIT__TCP | PROTO_BIT__USER;
+
+    return protos;
+}
+
 // create default binding for wizard and configured services
 static void instantiate_default_binder(SnortConfig* sc, ServicePig* fp)
 {
@@ -1370,14 +1432,30 @@ static void instantiate_default_binder(SnortConfig* sc, ServicePig* fp)
         return;
 
     bool tcp = false, udp = false, pdu = false;
+    std::unordered_map<std::string, unsigned> svc_count;
+
+    for ( const auto* p : fp->service.vec )
+    {
+        if ( const char* s = p->get_api()->service )
+            ++svc_count[s];
+    }
 
     for ( const auto* p : fp->service.vec )
     {
         const InspectApi& api = *p->get_api();
 
         const char* s = api.service;
-        const char* t = api.base.name;
-        m->add(s, t);
+
+        // a service shared across inspectors is bound per transport
+        if ( s )
+        {
+            const char* t = api.base.name;
+
+            if ( svc_count[s] > 1 )
+                m->add(s, t, get_flow_protos(api.proto_bits));
+            else
+                m->add(s, t);
+        }
 
         tcp = tcp or (api.proto_bits & PROTO_BIT__TCP);
         udp = udp or (api.proto_bits & PROTO_BIT__UDP);

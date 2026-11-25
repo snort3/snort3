@@ -25,6 +25,7 @@
 
 #include <map>
 
+#include "framework/decode_data.h"
 #include "framework/inspector.h"
 #include "framework/module.h"
 
@@ -111,8 +112,9 @@ public:
     static Inspector* acquire_file_inspector();
     static Inspector* get_file_inspector(const SnortConfig* = nullptr);
 
-    static Inspector* get_service_inspector(const SnortProtocolId);
-    static Inspector* get_service_inspector(const char*);
+    // the transport selects among inspectors sharing a service
+    static Inspector* get_service_inspector(const SnortProtocolId, PktType = PktType::NONE);
+    static Inspector* get_service_inspector(const char*, PktType = PktType::NONE);
 
     // uses the currently active policies only
     static Inspector* get_inspector(const char* key, Module::Usage);

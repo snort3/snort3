@@ -50,7 +50,7 @@ THREAD_LOCAL const snort::Trace* snort_trace = nullptr;
 
 std::shared_ptr<PolicyTuple> PolicyMap::get_policies(Shell*) { return nullptr; }
 void InspectionPolicy::configure() { }
-void BinderModule::add(const char*, const char*) { }
+void BinderModule::add(const char*, const char*, unsigned) { }
 void BinderModule::add(unsigned, const char*) { }
 
 void update_buffer_map(const char**, const char*) { }
@@ -233,8 +233,10 @@ void Inspector::copy_thread_storage(snort::Inspector*) { }
 const char* InspectApi::get_type(InspectorType) { return ""; }
 
 unsigned ThreadConfig::get_instance_max() { return 1; }
+#ifndef GET_INSPECTOR_TEST_PROTOCOL_REFERENCE
 SnortProtocolId ProtocolReference::find(const char*) const { return UNKNOWN_PROTOCOL_ID; }
 SnortProtocolId ProtocolReference::add(const char*) { return UNKNOWN_PROTOCOL_ID; }
+#endif
 uint8_t TraceApi::get_constraints_generation() { return 0; }
 void TraceApi::filter(const Packet&) { }
 
