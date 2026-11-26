@@ -26,6 +26,7 @@
 struct RuleLatencyConfig
 {
     hr_duration max_time = 0_ticks;
+    bool abort_retry = true;
     bool suspend = false;
     unsigned suspend_threshold = 0;
     hr_duration max_suspend_time = 0_ticks;

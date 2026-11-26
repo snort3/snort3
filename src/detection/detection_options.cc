@@ -36,6 +36,7 @@
 #include "hash/xhash.h"
 #include "ips_options/ips_flowbits.h"
 #include "latency/packet_latency.h"
+#include "latency/rule_latency.h"
 #include "latency/rule_latency_state.h"
 #include "log/messages.h"
 #include "main/snort_config.h"
@@ -642,6 +643,9 @@ int detection_option_node_evaluate(
         {
             IpsOption* opt = (IpsOption*)node->option_data;
             continue_loop = opt->retry(cursor);
+
+            if ( continue_loop and RuleLatency::timed_out() )
+                continue_loop = false;
         }
         else
             continue_loop = false;

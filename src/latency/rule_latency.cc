@@ -71,7 +71,8 @@ struct Event
     {
         EVENT_ENABLED,
         EVENT_TIMED_OUT,
-        EVENT_SUSPENDED
+        EVENT_SUSPENDED,
+        EVENT_ABORTED
     };
 
     Type type = EVENT_ENABLED;
@@ -113,6 +114,10 @@ static inline std::ostream& operator<<(std::ostream& os, const Event& e)
 
     case Event::EVENT_SUSPENDED:
         os << "suspended: ";
+        break;
+
+    case Event::EVENT_ABORTED:
+        os << "evaluation aborted: ";
         break;
     }
 
@@ -218,6 +223,7 @@ public:
     bool push(const detection_option_tree_root_t&, Packet*);
     bool pop();
     bool suspended() const;
+    bool timed_out();
 
 private:
     std::vector<RuleTimer<Clock>> timers;
@@ -259,15 +265,15 @@ inline bool Impl<Clock, RuleTree>::pop()
     if ( timer.packet->flow )
         timer.packet->flow->flowstats.total_rule_latency += clock_usecs(TO_USECS(timer.elapsed()));
 
-    bool timed_out = false;
+    bool expired = false;
 
     if ( !RuleTree::is_suspended(timer.root) )
     {
-        timed_out = timer.timed_out();
+        expired = timer.timed_out();
 #ifdef REG_TEST
-        timed_out = config->test_timeout ? true : timed_out;
+        expired = config->test_timeout ? true : expired;
 #endif
-        if ( timed_out )
+        if ( expired )
         {
             auto s = RuleTree::timeout_and_suspend(timer.root, config->suspend_threshold,
                 Clock::now(), config->suspend);
@@ -283,7 +289,7 @@ inline bool Impl<Clock, RuleTree>::pop()
     }
 
     timers.pop_back();
-    return timed_out;
+    return expired;
 }
 
 template<typename Clock, typename RuleTree>
@@ -294,6 +300,27 @@ inline bool Impl<Clock, RuleTree>::suspended() const
 
     assert(!timers.empty());
     return RuleTree::is_suspended(timers.back().root);
+}
+
+template<typename Clock, typename RuleTree>
+inline bool Impl<Clock, RuleTree>::timed_out()
+{
+    if ( !config->abort_retry )
+        return false;
+
+    assert(!timers.empty());
+    auto& timer = timers.back();
+
+    bool expired = timer.timed_out();
+#ifdef REG_TEST
+    expired = config->test_timeout ? true : expired;
+#endif
+    if ( !expired )
+        return false;
+
+    Event e { Event::EVENT_ABORTED, timer.elapsed(), timer.root, timer.packet };
+    event_handler.handle(e);
+    return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -325,6 +352,10 @@ static struct SnortEventHandler : public EventHandler
 
             case Event::EVENT_SUSPENDED:
                 DetectionEngine::queue_event(GID_LATENCY, LATENCY_EVENT_RULE_TREE_SUSPENDED);
+                break;
+
+            case Event::EVENT_ABORTED:
+                DetectionEngine::queue_event(GID_LATENCY, LATENCY_EVENT_RULE_EVAL_ABORTED);
                 break;
 
             default:
@@ -374,6 +405,20 @@ bool RuleLatency::suspended()
 {
     if ( rule_latency::force_enabled() )
         return rule_latency::get_impl().suspended();
+
+    return false;
+}
+
+bool RuleLatency::timed_out()
+{
+    if ( rule_latency::force_enabled() )
+    {
+        if ( rule_latency::get_impl().timed_out() )
+        {
+            ++latency_stats.rule_eval_aborts;
+            return true;
+        }
+    }
 
     return false;
 }
@@ -596,6 +641,66 @@ TEST_CASE ( "rule latency impl", "[latency]" )
             CHECK( false == impl.pop() );
             CHECK( event_handler.count == 0 );
             CHECK_FALSE( RuleInterfaceSpy::timeout_and_suspend_called );
+        }
+    }
+
+    SECTION( "timed_out" )
+    {
+        SECTION( "abort_retry enabled" )
+        {
+            // cppcheck-suppress unreadVariable ; read through the virtual configuration wrapper
+            config.config.abort_retry = true;
+            // cppcheck-suppress unreadVariable ; read through the virtual configuration wrapper
+            config.config.max_time = 1_ticks;
+
+            impl.push(root, &pkt);
+
+            SECTION( "before timeout" )
+            {
+                CHECK( false == impl.timed_out() );
+                CHECK( event_handler.count == 0 );
+            }
+
+            SECTION( "after timeout" )
+            {
+                MockClock::inc(2_ticks);
+                CHECK( true == impl.timed_out() );
+                CHECK( event_handler.count == 1 );
+            }
+
+            SECTION( "repeated calls after timeout" )
+            {
+                MockClock::inc(2_ticks);
+                CHECK( true == impl.timed_out() );
+                CHECK( true == impl.timed_out() );
+                CHECK( event_handler.count == 2 );
+            }
+        }
+
+        SECTION( "abort_retry disabled" )
+        {
+            // cppcheck-suppress unreadVariable ; read through the virtual configuration wrapper
+            config.config.abort_retry = false;
+            // cppcheck-suppress unreadVariable ; read through the virtual configuration wrapper
+            config.config.max_time = 1_ticks;
+
+            impl.push(root, &pkt);
+            MockClock::inc(2_ticks);
+
+            CHECK( false == impl.timed_out() );
+            CHECK( event_handler.count == 0 );
+        }
+
+        SECTION( "max_time not set" )
+        {
+            // cppcheck-suppress unreadVariable ; read through the virtual configuration wrapper
+            config.config.abort_retry = true;
+
+            impl.push(root, &pkt);
+            MockClock::inc(2_ticks);
+
+            CHECK( false == impl.timed_out() );
+            CHECK( event_handler.count == 0 );
         }
     }
 }

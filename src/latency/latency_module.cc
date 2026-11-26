@@ -69,6 +69,9 @@ static const Parameter s_rule_params[] =
     { "max_time", Parameter::PT_INT, "0:max53", "500",
         "set timeout for rule evaluation (usec)" },
 
+    { "abort_retry", Parameter::PT_BOOL, nullptr, "true",
+        "abort content re-anchoring when max_time is exceeded" },
+
     // We could just treat suspend_threshold == 0 as suspend == false
     // but we leave this here for parity with packet latency
     { "suspend", Parameter::PT_BOOL, nullptr, "false",
@@ -104,6 +107,7 @@ static const RuleMap latency_rules[] =
     { LATENCY_EVENT_RULE_TREE_SUSPENDED, "rule tree suspended due to latency" },
     { LATENCY_EVENT_RULE_TREE_ENABLED, "rule tree re-enabled after suspend timeout" },
     { LATENCY_EVENT_PACKET_FASTPATHED, "packet fastpathed due to latency" },
+    { LATENCY_EVENT_RULE_EVAL_ABORTED, "rule evaluation aborted due to latency" },
 
     { 0, nullptr }
 };
@@ -118,6 +122,7 @@ static const PegInfo latency_pegs[] =
     { CountType::SUM, "packet_timeouts", "packets that timed out" },
     { CountType::SUM, "total_rule_evals", "total rule evals monitored" },
     { CountType::SUM, "rule_eval_timeouts", "rule evals that timed out" },
+    { CountType::SUM, "rule_eval_aborts", "rule evals aborted mid-evaluation" },
     { CountType::SUM, "rule_tree_enables", "rule tree re-enables" },
     { CountType::END, nullptr, nullptr }
 };
@@ -153,6 +158,9 @@ static inline bool latency_set(const Value& v, RuleLatencyConfig& config)
         long t = clock_ticks(v.get_uint64());
         config.max_time = TO_DURATION(config.max_time, t);
     }
+    else if ( v.is("abort_retry") )
+        config.abort_retry = v.get_bool();
+
     else if ( v.is("suspend") )
         config.suspend = v.get_bool();
 

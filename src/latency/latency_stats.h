@@ -31,6 +31,7 @@ struct LatencyStats
     PegCount packet_timeouts;
     PegCount total_rule_evals;
     PegCount rule_eval_timeouts;
+    PegCount rule_eval_aborts;
     PegCount rule_tree_enables;
 };
 
