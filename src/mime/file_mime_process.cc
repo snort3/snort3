@@ -565,7 +565,7 @@ void MimeSession::reset_mime_state()
 
 const uint8_t* MimeSession::process_mime_data_paf(
     Packet* p, const uint8_t* start, const uint8_t* end, bool upload, FilePosition position,
-    AttachmentBuffer* attachment)
+    AttachmentBuffer* attachment, int delimiter_octets)
 {
     Flow* flow = p->flow;
     bool done_data = is_end_of_data(flow);
@@ -635,6 +635,8 @@ const uint8_t* MimeSession::process_mime_data_paf(
         case STATE_DATA_BODY:
             if (isFileEnd(position))
                 data_state = STATE_MIME_HEADER;
+
+            part_body_octets += end - start;
 
             if (state_flags & MIME_FLAG_FILE_ATTACH)
             {
@@ -719,7 +721,12 @@ const uint8_t* MimeSession::process_mime_data_paf(
     }
 
     if (isFileEnd(position))
+    {
+        if (form_data_collector.get_is_file_upload())
+            file_upload_octets += std::max<int64_t>(part_body_octets - delimiter_octets, 0);
+
         reset_part_state();
+    }
 
     /* if we got the data end reset state, otherwise we're probably still in the data
      *      * to expect more data in next packet */
@@ -742,6 +749,7 @@ void MimeSession::reset_part_state()
     delete[] partial_data;
     partial_data = nullptr;
     partial_data_len = 0;
+    part_body_octets = 0;
 
     if (decode_state)
     {
@@ -786,13 +794,15 @@ const uint8_t* MimeSession::process_mime_data(Packet* p, const uint8_t* start,
     // look for boundary
     while (start < data_end_marker)
     {
+        const int delimiter_octets = mime_boundary.boundary_search_len;
+
         // Found the boundary, start processing data
         if (process_mime_paf_data(&(mime_boundary),  *start))
         {
             const uint8_t* attach_end = start;
             finalFilePosition(&position);
             process_mime_data_paf(p, attach_start, attach_end,
-                upload, position, attachment);
+                upload, position, attachment, delimiter_octets);
             data_state = STATE_MIME_HEADER;
             return attach_end;
         }
@@ -1065,6 +1075,8 @@ bool MimeSession::is_host_set() const
 #ifdef UNIT_TEST
 
 #include "catch/snort_catch.h"
+#include "flow/flow.h"
+#include "protocols/packet.h"
 
 TEST_CASE("get_mime_eol out of bound", "[mime]")
 {
@@ -1134,6 +1146,120 @@ TEST_CASE("get_mime_eol in bound content-disposition", "[mime]")
     CHECK(r == true);
     CHECK(end - eol == 0);
     CHECK(end - eolm == 2);
+}
+
+// Without a decode config, file parts are skipped without being decoded
+class FormDataSession
+{
+public:
+    FormDataSession(const DecodeConfig* conf = nullptr) : mime(with_flow(), conf, &log_conf)
+    {
+        feed("multipart/form-data; boundary=x");
+        feed("\r\n");
+    }
+
+    // Returns the upload octets after feeding body the way http_inspect does
+    int64_t feed(const std::string& body)
+    {
+        const uint8_t* ptr = (const uint8_t*)body.data();
+        const uint8_t* const end = ptr + body.size();
+        while (ptr < end)
+            ptr = mime.process_mime_data(&pkt, ptr, end - ptr, true, SNORT_FILE_POSITION_UNKNOWN) + 1;
+        return mime.get_file_upload_octets();
+    }
+
+private:
+    Packet* with_flow()
+    {
+        pkt.flow = &flow;
+        return &pkt;
+    }
+
+    Flow flow;
+    Packet pkt { false };
+    MailLogConfig log_conf;
+    MimeSession mime;
+};
+
+TEST_CASE("file upload octets of a file part", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n"
+        "0123456789\r\n--x--\r\n") == 10);
+}
+
+TEST_CASE("file upload octets skip a form field and an empty filename", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n"
+        "--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\"\r\n\r\n0123456789\r\n--x--\r\n") == 0);
+}
+
+TEST_CASE("file upload octets of a file split across calls", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n01234") == 5);
+    CHECK(s.feed("56789\r\n--x--\r\n") == 10);
+}
+
+TEST_CASE("file upload octets of a file part with a split closing delimiter", "[mime]")
+{
+    const std::string head = "--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n";
+
+    SECTION("split after the dashes")
+    {
+        FormDataSession s;
+        CHECK(s.feed(head + "0123456789\r\n--") == 14);
+        CHECK(s.feed("x--\r\n") == 10);
+    }
+
+    SECTION("split before the closing LF")
+    {
+        FormDataSession s;
+        CHECK(s.feed(head + "0123456789\r\n--x--\r") == 18);
+        CHECK(s.feed("\n") == 10);
+    }
+}
+
+TEST_CASE("file upload octets of a file part ending in dash lines", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n"
+        "AB\r\n--\r\n--\r\n--\r\n--x--\r\n") == 14);
+}
+
+TEST_CASE("file upload octets of an unterminated file part", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n"
+        "0123456789\r\n--x\r\nContent-Disposition: form-data; name=\"g\"; filename=\"b.jpg\"\r\n\r\n"
+        "01234") == 15);
+}
+
+TEST_CASE("file upload octets are kept when malformed framing follows", "[mime]")
+{
+    FormDataSession s;
+    CHECK(s.feed("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n\r\n"
+        "0123456789\r\n--x\r\nno colon and no blank line after it") == 10);
+}
+
+TEST_CASE("file upload octets of a file part with a padded closing delimiter", "[mime]")
+{
+    const std::string body = "--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.jpg\"\r\n"
+        "Content-Type: image/jpeg\r\n\r\n0123456789\r\n--x--" + std::string(100, ' ') + "\r\n";
+
+    SECTION("skipped file part")
+    {
+        FormDataSession s;
+        CHECK(s.feed(body) == 10);
+    }
+
+    SECTION("decoded file part")
+    {
+        DecodeConfig conf;
+        FormDataSession s(&conf);
+        CHECK(s.feed(body) == 10);
+    }
 }
 
 #endif

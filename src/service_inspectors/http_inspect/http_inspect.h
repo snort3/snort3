@@ -72,6 +72,7 @@ public:
     void eval(snort::Packet* p) override;
     void eval(snort::Packet* p, HttpCommon::SourceId source_id, const uint8_t* data, uint16_t dsize) override;
     void clear(snort::Packet* p) override;
+    void clear(snort::Packet* p, HttpFlowData* session_data, HttpMsgSection* current_section);
 
     HttpStreamSplitter* get_splitter(bool is_client_to_server) override
     { return &splitter[is_client_to_server ? HttpCommon::SRC_CLIENT : HttpCommon::SRC_SERVER]; }

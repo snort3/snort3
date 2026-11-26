@@ -75,6 +75,8 @@ private:
         HttpEnums::ScanResult cut_result, HttpCommon::SectionType type,
         const snort::Flow* flow, const uint8_t* data, uint32_t cut_length,
         bool capture_300, bool check_299, bool check_298, bool exhausted) const;
+    bool crossed_max_request_body_size(const HttpFlowData* session_data, const HttpCutter* cutter,
+        uint64_t octets_before) const;
     HttpCutter* get_cutter(HttpCommon::SectionType type, HttpFlowData* session) const;
     void chunk_spray(HttpFlowData* session_data, uint8_t* buffer, const uint8_t* data,
         unsigned length) const;

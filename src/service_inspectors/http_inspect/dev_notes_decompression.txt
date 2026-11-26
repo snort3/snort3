@@ -42,6 +42,7 @@ zero-length flush for a body section the loop:
 * reassembles the filled PDU buffer (zero new input, tail flag),
 * creates a PDU packet over the reassembled data,
 * runs inspection on the created PDU packet,
+* logs its events, then clears the section, the same order as a regular PDU,
 * re-enters the inner scan to drain the remaining data left in brotli's internal buffer.
 
 The loop breaks when the section type is no longer a body, the cutter

@@ -85,8 +85,9 @@ request's own HttpTransaction, not a context-level snapshot: a later
 pipelined request may reuse this wire context before it logs.
 HttpContextData and HttpTransaction both hold it as one
 HttpPendingSizeReport (has_298/size_298/has_299/length_299).
-HttpTransaction's copy is inline (already heap-allocated per request);
-HttpContextData's is a lazily-allocated scratch.
+Neither copy is inline: HttpTransaction and HttpContextData each allocate
+theirs on first write. HttpContextData's is scratch that
+attach_my_transaction() moves into HttpTransaction's.
 
 latch_pending_size_298()/latch_pending_length_299() write that scratch on
 an HttpContextData chosen by defer_to_next_context
@@ -222,7 +223,9 @@ creates/attaches HttpContextData only after it knows a temporary buffer will be
 reported. That gives scan-time logging paths that never run HttpInspect::clear()
 an IpsContext lifetime cleanup hook: IpsContext::clear() calls
 HttpContextData::clear(), which clears these temporary buffers after logging.
-Normal HttpMsgSection::clear() also clears the same context-owned buffers.
+HttpInspect::clear() also clears the same buffers, on the context of the packet it
+clears rather than the current one. The two differ in the Brotli drain loop, which
+clears its section after the parent context is current again.
 
 Tmp-buffer memoization is bounded by the HTTP section and IPS context cleanup
 points above. materialize() does not try to identify source changes at read

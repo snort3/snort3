@@ -362,6 +362,37 @@ Detail field, however, echoes the full synthesized HTTP/1-style request
 line, including its trailing " HTTP/2.0" version suffix,
 so the string shown there is longer than the reported length.
 
+===== max_request_body_size
+
+http_inspect generates 119:307 when the body of a client request exceeds
+max_request_body_size = N {-1 : 10485760} (default 0). A value of 0 disables
+the check; -1 means no limit. Body octets are counted after chunked framing
+is removed and after http_inspect undoes the Content-Encoding it is set to
+decompress: gzip and deflate when unzip is on, brotli when decompress_brotli
+is on. Octets it does not decompress, such as a brotli body with
+decompress_brotli off, an unsupported encoding or a body whose decompression
+stopped, are counted as received. Decompressing
+files inside the body (decompress_pdf, decompress_swf, decompress_zip,
+decompress_vba) does not change the count. Only the octets http_inspect reads
+are counted. It stops reading the body early, for example once request_depth
+is reached and neither file processing nor body publishing needs more of it.
+A body other than multipart/form-data is inspected as soon as the data that
+takes it over the limit is seen, so 119:307 is generated then rather than at
+the end of the section. A multipart/form-data body waits for its section,
+unless partial_depth_body is -1.
+The alert's Message Detail field reports the octets counted up to the end of
+the data inspected when the limit was crossed. That can exceed the limit by
+up to one section and is not necessarily the full size of the body.
+In a multipart/form-data body, the contents of a form-data part with a non-empty
+filename are not counted. Part headers, boundaries and form fields are.
+A file part's octets are left out as they arrive and are never counted again,
+even if the body ends before the part's closing boundary or the data after it
+is malformed.
+If a section ends in the middle of the boundary that ends a file part, the
+boundary octets seen so far are treated as file contents until the rest of
+the boundary arrives. Only then are they counted, so if they are what crosses
+the limit, 119:307 is generated one section later.
+
 ===== allowed_content_type
 
 http_inspect generates 119:306 when the media type in a client request's

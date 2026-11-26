@@ -55,6 +55,7 @@ public:
     bool is_first() { return first_body; }
     void publish(unsigned pub_id) override;
     int32_t get_publish_length() const;
+    int64_t get_request_body_size() const { return request_body_size; }
 
 protected:
     HttpMsgBody(const uint8_t* buffer, const uint16_t buf_size, HttpFlowData* session_data_,
@@ -69,6 +70,7 @@ protected:
 #endif
 
 private:
+    void check_max_request_body_size(int64_t upload_octets_before, int64_t upload_octets_after);
     void do_file_processing(const Field& file_data);
     void do_utf_decoding(const Field& input, Field& output);
     void do_file_decompression(const Field& input, Field& output);
@@ -105,6 +107,7 @@ private:
     MimeFormData mime_fields;
 
     int32_t publish_length = HttpCommon::STAT_NOT_PRESENT;
+    int64_t request_body_size = HttpCommon::STAT_NOT_PRESENT;
 };
 
 #endif

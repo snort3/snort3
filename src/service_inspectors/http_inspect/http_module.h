@@ -65,6 +65,7 @@ public:
     int32_t maximum_header_value_length = 0;
     int32_t max_request_size = 0;
     int32_t max_request_line_length = 0;
+    int32_t max_request_body_size = 0;
     uint16_t maximum_pipelined_requests = 99;
     bool decompress_pdf = false;
     bool decompress_swf = false;

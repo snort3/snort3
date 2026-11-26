@@ -224,7 +224,8 @@ static inline bool check_boundary(MimeDataPafInfo* data_info, uint8_t data)
 
     if (MIME_PAF_BOUNDARY_UNKNOWN == data_info->boundary_state)
         data_info->boundary_search_len = 0;
-    else if (prev_state >= data_info->boundary_state && prev_state != MIME_PAF_BOUNDARY_HYPEN_SECOND)
+    else if (prev_state >= data_info->boundary_state
+        && data_info->boundary_state != MIME_PAF_BOUNDARY_HYPEN_SECOND)
         data_info->boundary_search_len = 1;
     else
         data_info->boundary_search_len += 1;

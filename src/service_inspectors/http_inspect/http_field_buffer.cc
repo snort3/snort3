@@ -30,6 +30,7 @@
 #include "http_cache_data.h"
 #include "http_common.h"
 #include "http_context_data.h"
+#include "http_msg_body.h"
 #include "http_msg_request.h"
 #include "http_msg_section.h"
 #include "http_msg_status.h"
@@ -809,6 +810,20 @@ static void compute_detail_119_306(const HttpBufferSource& src, HttpTmpBufferCac
         reinterpret_cast<const uint8_t*>(slot.text.c_str()));
 }
 
+static void compute_detail_119_307(const HttpBufferSource& src, HttpTmpBufferCache&,
+    HttpTmpBuffer& slot, const HttpBufferInfo&)
+{
+    // EVENT_REQUEST_BODY_SIZE_TOO_LONG
+    // Request Body Size: XXX
+    const HttpMsgBody* const body = src.section->get_body();
+    const int64_t body_size = body ? body->get_request_body_size() :
+        static_cast<int64_t>(STAT_NOT_PRESENT);
+    slot.text = body_size == STAT_NOT_PRESENT ? "No detail available" :
+        "Request Body Size: " + std::to_string(body_size);
+    slot.field.set(static_cast<int32_t>(slot.text.length()),
+        reinterpret_cast<const uint8_t*>(slot.text.c_str()));
+}
+
 static void compute_detail_119_308(const HttpBufferSource& src, HttpTmpBufferCache&,
     HttpTmpBuffer& slot, const HttpBufferInfo&)
 {
@@ -872,6 +887,7 @@ static const TmpBufferDescriptor tmp_buffer_desc[HTTP_TMP_BUFFER_CNT] =
     { compute_detail_119_304,       false }, // DETAIL_119_304
     { compute_detail_119_305,       false }, // DETAIL_119_305
     { compute_detail_119_306,       false }, // DETAIL_119_306
+    { compute_detail_119_307,       false }, // DETAIL_119_307
     { compute_detail_119_308,       false }, // DETAIL_119_308
 };
 

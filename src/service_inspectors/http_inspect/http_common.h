@@ -63,6 +63,7 @@
     "detail_119_304",             \
     "detail_119_305",             \
     "detail_119_306",             \
+    "detail_119_307",             \
     "detail_119_308"
 
 namespace HttpCommon

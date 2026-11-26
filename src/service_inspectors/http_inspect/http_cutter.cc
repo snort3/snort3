@@ -337,7 +337,10 @@ HttpBodyCutter::DecompressOutput HttpBodyCutter::decompress(const uint8_t* src, 
     auto* compress = session_data->compress[source_id];
 
     if ( compress == nullptr )
+    {
+        body_octets += src_size;
         return { Buffer { src, src_size }, src_size };
+    }
 
     auto& dst = session_data->partial_buffer[source_id];
     auto& dst_size = session_data->partial_buffer_length[source_id];
@@ -350,9 +353,13 @@ HttpBodyCutter::DecompressOutput HttpBodyCutter::decompress(const uint8_t* src, 
     const auto prev_size = dst_size;
 
     if ( const auto ret = compress->decompress(src, src_size, dst, dst_size, at_start, infractions, events) )
+    {
+        body_octets += dst_size - prev_size;
         return { Buffer { dst + prev_size, dst_size - prev_size }, src_size - *ret };
+    }
 
     compress->copy_compressed(src, src_size, dst, dst_size);
+    body_octets += dst_size - prev_size;
 
     return { std::nullopt, src_size };
 }

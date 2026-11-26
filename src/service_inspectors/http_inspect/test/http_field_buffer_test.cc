@@ -132,6 +132,40 @@ void HttpUri::fill_decoded_uri(Field& decoded_uri_out, Field& decoded_path_out)
     decoded_path_out.set(STAT_NOT_PRESENT);
 }
 
+// HttpMsgSection stubs (http_msg_section.cc not in SOURCES)
+HttpMsgSection::HttpMsgSection(const uint8_t* buffer, const uint16_t buf_size,
+    HttpFlowData* session_data_, SourceId source_id_, bool buf_owner, snort::Flow* flow_,
+    const HttpParaList* params_) :
+    msg_text(buf_size, buffer, buf_owner),
+    session_data(session_data_),
+    flow(flow_),
+    params(params_),
+    transaction(nullptr),
+    trans_num(0),
+    status_code_num(0),
+    source_id(source_id_),
+    version_id(VERS__NOT_PRESENT),
+    method_id(METH__NOT_PRESENT),
+    tcp_close(false)
+{}
+
+bool HttpMsgSection::run_detection(snort::Packet*) { return false; }
+
+void HttpMsgSection::clear() {}
+
+class TestSection : public HttpMsgSection
+{
+public:
+    TestSection() : HttpMsgSection(nullptr, 0, nullptr, SRC_CLIENT, false, nullptr, nullptr) {}
+
+    bool detection_required() const override { return false; }
+    void analyze() override {}
+    void update_flow() override {}
+#ifdef REG_TEST
+    void print_section(FILE*) override {}
+#endif
+};
+
 static uint32_t read_u32(const Field& field)
 {
     CHECK_EQUAL(static_cast<int32_t>(sizeof(uint32_t)), field.length());
@@ -205,6 +239,7 @@ TEST(http_field_buffer_wire_domain_test, reports_only_snapshot_supported_tmp_buf
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_304));
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_305));
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_306));
+    CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_307));
     CHECK_FALSE(is_wire_reportable_buffer(DETAIL_119_308));
 }
 
@@ -252,6 +287,8 @@ TEST(http_field_buffer_wire_domain_test, returns_field_null_for_snapshot_unsuppo
         nullptr, nullptr, &snap);
     const Field& detail_305 = get_http_tmp_buffer(HttpBufferInfo(DETAIL_119_305),
         nullptr, nullptr, &snap);
+    const Field& detail_307 = get_http_tmp_buffer(HttpBufferInfo(DETAIL_119_307),
+        nullptr, nullptr, &snap);
 
     POINTERS_EQUAL(&Field::FIELD_NULL, &classic);
     POINTERS_EQUAL(&Field::FIELD_NULL, &detail_20);
@@ -259,6 +296,7 @@ TEST(http_field_buffer_wire_domain_test, returns_field_null_for_snapshot_unsuppo
     POINTERS_EQUAL(&Field::FIELD_NULL, &detail_301);
     POINTERS_EQUAL(&Field::FIELD_NULL, &detail_302);
     POINTERS_EQUAL(&Field::FIELD_NULL, &detail_305);
+    POINTERS_EQUAL(&Field::FIELD_NULL, &detail_307);
 }
 
 // method/user_agent/referer are never captured off the wire snapshot -- HttpHeaderCutter never
@@ -509,6 +547,29 @@ TEST(detail_119_306_test, a_folded_value_is_redacted_without_parameters_too)
     const std::string out = detail_119_306("application/xml\r\n\tCookie: session=secret123");
     CHECK(out.find("secret123") == std::string::npos);
     CHECK_EQUAL(std::string("Content Type: application/xml<redacted>"), out);
+}
+
+// ---------------------------------------------------------------------------
+// detail_119_307 materializer tests
+// ---------------------------------------------------------------------------
+
+TEST_GROUP(detail_119_307_test)
+{
+    void setup() override
+    { HttpContextData::ips_id = 1; }
+
+    void teardown() override
+    {
+        clear_test_context_data();
+        HttpContextData::ips_id = 0;
+    }
+};
+
+TEST(detail_119_307_test, a_section_that_is_not_a_body_reports_no_detail)
+{
+    TestSection section;
+    CHECK_EQUAL(std::string("No detail available"),
+        field_to_string(get_http_tmp_buffer(HttpBufferInfo(DETAIL_119_307), &section)));
 }
 
 // ---------------------------------------------------------------------------

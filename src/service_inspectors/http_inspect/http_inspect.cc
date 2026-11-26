@@ -266,6 +266,7 @@ void HttpInspect::show(const SnortConfig*) const
     ConfigLogger::log_limit("max_request_line_length", params->max_request_line_length, -1, 0);
     ConfigLogger::log_limit("maximum_header_value_length",
         params->maximum_header_value_length, -1, 0);
+    ConfigLogger::log_limit("max_request_body_size", params->max_request_body_size, -1, 0);
 
     if (!params->allowed_methods.empty())
     {
@@ -846,7 +847,13 @@ void HttpInspect::clear(Packet* p)
         return;
     }
 
+    clear(p, session_data, current_section);
+}
+
+void HttpInspect::clear(Packet* p, HttpFlowData* session_data, HttpMsgSection* current_section)
+{
     current_section->clear();
+    HttpContextData::clear_tmp_buffers(p->context);
     HttpTransaction* current_transaction = current_section->get_transaction();
 
     current_transaction->garbage_collect();

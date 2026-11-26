@@ -193,6 +193,9 @@ const Parameter HttpModule::http_params[] =
     { "max_request_line_length", Parameter::PT_INT, "-1:49152", "0",
       "maximum length of a http request line (0 disabled, -1 no limit)" },
 
+    { "max_request_body_size", Parameter::PT_INT, "-1:10485760", "0",
+      "maximum size of an HTTP request body (0 disabled, -1 no limit)" },
+
     { "allowed_content_type", Parameter::PT_STRING, nullptr, nullptr,
       "list of allowed Content-Type media types, '*' matches one or more token characters" },
 
@@ -472,6 +475,8 @@ bool HttpModule::set(const char*, Value& val, SnortConfig*)
         params->max_request_size = val.get_int32();
     else if (val.is("max_request_line_length"))
         params->max_request_line_length = val.get_int32();
+    else if (val.is("max_request_body_size"))
+        params->max_request_body_size = val.get_int32();
     else if (val.is("allowed_methods"))
         store_tokens(val, params->allowed_methods);
     else if (val.is("disallowed_methods"))

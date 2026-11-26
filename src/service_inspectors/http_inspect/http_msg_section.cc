@@ -510,7 +510,6 @@ void HttpMsgSection::get_related_sections()
 
 void HttpMsgSection::clear()
 {
-    HttpContextData::clear_tmp_buffers();
     transaction->clear_section();
     cleared = true;
 }

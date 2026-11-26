@@ -214,8 +214,29 @@ void HttpMsgBody::clean_partial(uint32_t& partial_inspected_octets, uint32_t& pa
     }
 }
 
+void HttpMsgBody::check_max_request_body_size(int64_t upload_octets_before,
+    int64_t upload_octets_after)
+{
+    const int64_t limit = params->max_request_body_size;
+    // Earlier partial inspections of this section already counted their octets
+    const int64_t counted = body_octets + session_data->partial_inspected_octets[source_id] -
+        upload_octets_before;
+    const int64_t total = body_octets + msg_text.length() - upload_octets_after;
+    if (counted > limit or total <= limit)
+        return;
+
+    HttpModule::increment_peg_counts(PEG_MAX_REQUEST_BODY_EXCEEDED);
+
+    if (session_data->events[source_id]->create_event_if_new(EVENT_REQUEST_BODY_SIZE_TOO_LONG))
+        request_body_size = total;
+}
+
 void HttpMsgBody::analyze()
 {
+    const bool check_body_size = source_id == SRC_CLIENT and params->max_request_body_size > 0;
+    if (check_body_size and !session_data->mime_state[source_id])
+        check_max_request_body_size(0, 0);
+
     const int32_t raw_body_length =
         (msg_text.length() <= session_data->detect_depth_remaining[source_id]) ?
         msg_text.length() : session_data->detect_depth_remaining[source_id];
@@ -298,6 +319,11 @@ void HttpMsgBody::analyze()
         const uint8_t* const section_end = msg_text_new.start() + msg_text_new.length();
         const uint8_t* ptr = msg_text_new.start();
         MimeSession::AttachmentBuffer latest_attachment;
+        const bool exclude_uploads = check_body_size and get_header(source_id) and
+            get_header(source_id)->get_content_type() == CT_MULTIPART_FORM_DATA;
+        int64_t upload_octets_before = 0;
+        if (exclude_uploads)
+            upload_octets_before = session_data->mime_state[source_id]->get_file_upload_octets();
 
         if (session_data->partial_mime_bufs[source_id] != nullptr)
         {
@@ -362,6 +388,10 @@ void HttpMsgBody::analyze()
             mime_bufs->back().file.set_accumulation(!last_attachment_complete);
             last_attachment_complete = latest_attachment.finished;
         }
+
+        if (check_body_size)
+            check_max_request_body_size(upload_octets_before,
+                exclude_uploads ? session_data->mime_state[source_id]->get_file_upload_octets() : 0);
 
         detect_data.set(msg_text.length(), msg_text.start());
 

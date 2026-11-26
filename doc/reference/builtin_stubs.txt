@@ -1353,6 +1353,15 @@ parameters after the first semicolon are ignored for this comparison. A comma-se
 list and quoting that never closes are violations, and each line of a repeated header is
 checked on its own. A request that carries content must name a media type.
 
+119:307
+
+The body of a client request is larger than the configured max_request_body_size. The body
+is measured after chunked framing is removed and after the Content-Encoding decompression
+http_inspect is set to do (gzip and deflate with unzip, brotli with decompress_brotli); octets
+that are not decompressed are counted as received.
+In a multipart/form-data body, the contents of a form-data part with a non-empty filename
+are not counted.
+
 121:1
 
 Invalid flag set on HTTP/2 frame header

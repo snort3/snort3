@@ -47,6 +47,7 @@ public:
     virtual uint32_t get_num_head_lines() const { return 0; }
     virtual bool get_is_broken_chunk() const { return false; }
     virtual uint32_t get_num_good_chunks() const { return 0; }
+    virtual uint64_t get_body_octets() const { return 0; }
     virtual void soft_reset() {}
     virtual bool queued_request_line_not_valid() const { return false; }
     virtual HttpEnums::RequestLineInvalidReasonCode get_request_line_invalid_reason() const
@@ -154,6 +155,8 @@ public:
     HttpBodyCutter(bool accelerated_blocking_, ScriptFinder* finder,
         HttpFlowData* const session_data, HttpCommon::SourceId source_id);
     void soft_reset() override { octets_seen = 0; }
+    // decoded octets, as msg_text will hold them
+    uint64_t get_body_octets() const override { return body_octets; }
 
 private:
     struct FlushContext
@@ -209,6 +212,7 @@ private:
     const uint8_t* match_string_upper = nullptr;
     HttpFlowData* const session_data;
     const HttpCommon::SourceId source_id;
+    uint64_t body_octets = 0;
 };
 
 class HttpBodyClCutter : public HttpBodyCutter

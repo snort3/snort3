@@ -376,6 +376,25 @@ void HttpStreamSplitter::capture_splitter_snapshot(HttpFlowData* session_data,
     }
 }
 
+// The decoded body went over max_request_body_size in this cut: inspect it now, as script detection does
+bool HttpStreamSplitter::crossed_max_request_body_size(const HttpFlowData* session_data,
+    const HttpCutter* cutter, uint64_t octets_before) const
+{
+    const uint64_t limit = static_cast<uint64_t>(my_inspector->params->max_request_body_size);
+
+    if (octets_before > limit or cutter->get_body_octets() <= limit)
+        return false;
+
+    const HttpTransaction* const txn = session_data->transaction[SRC_CLIENT];
+    if (txn == nullptr)
+        return false;
+
+    // Only MIME processing in eval can tell which octets are uncounted file uploads
+    HttpMsgHeader* const header = txn->get_header(SRC_CLIENT);
+    return session_data->mime_state[SRC_CLIENT] == nullptr or header == nullptr or
+        header->get_content_type() != CT_MULTIPART_FORM_DATA;
+}
+
 StreamSplitter::Status HttpStreamSplitter::call_cutter(Flow* flow, HttpFlowData* session_data, const uint8_t* data, uint32_t length,
     uint32_t* flush_offset, SectionType& type)
 {
@@ -385,6 +404,9 @@ StreamSplitter::Status HttpStreamSplitter::call_cutter(Flow* flow, HttpFlowData*
 
     const uint32_t max_length = MAX_OCTETS - cutter->get_octets_seen();
     const uint32_t cut_length = (length <= max_length) ? length : max_length;
+    const bool check_body_size = source_id == SRC_CLIENT and is_body(type) and
+        my_inspector->params->max_request_body_size > 0;
+    const uint64_t body_octets_before = check_body_size ? cutter->get_body_octets() : 0;
     ScanResult cut_result = cutter->cut(data, cut_length,
         session_data->get_infractions(source_id), session_data->events[source_id],
         session_data->section_size_target[source_id],
@@ -454,6 +476,8 @@ StreamSplitter::Status HttpStreamSplitter::call_cutter(Flow* flow, HttpFlowData*
                     session_data->events[source_id]->create_event(HttpEnums::EVENT_MAX_PARTIAL_FLUSH);
                 cut_result = SCAN_NOT_FOUND_ACCELERATE;
             }
+            else if (check_body_size and crossed_max_request_body_size(session_data, cutter, body_octets_before))
+                cut_result = SCAN_NOT_FOUND_ACCELERATE;
         }
 
         if (cut_result == SCAN_NOT_FOUND_ACCELERATE ||
@@ -622,6 +646,7 @@ StreamSplitter::Status HttpStreamSplitter::scan(Flow* flow, const uint8_t* data,
             return status_value(StreamSplitter::ABORT);
         }
 
+        const auto [inner, section] = [&]()
         {
             Packet* inner = DetectionEngine::set_next_packet(pkt, pkt->flow);
             inner->flow = pkt->flow;
@@ -639,8 +664,14 @@ StreamSplitter::Status HttpStreamSplitter::scan(Flow* flow, const uint8_t* data,
             DetectionEngine de;
             DetectionEngine::enable_content(inner);
             my_inspector->eval(inner, source_id, pdu.data, pdu.length);
-            my_inspector->clear(inner);
-        }
+            return std::make_pair(inner, HttpContextData::get_snapshot(flow, inner->context));
+        }();
+
+        if ( flow->stream_intf != nullptr )
+            flow->stream_intf->set_hi_msg_section(flow, nullptr);
+
+        if ( section != nullptr )
+            my_inspector->clear(inner, session_data, section);
 
         if ( session_data->section_size_target[source_id] > 0 )
         {

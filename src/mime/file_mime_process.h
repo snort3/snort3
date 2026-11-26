@@ -99,6 +99,14 @@ public:
     const BufferData& get_ole_buf();
     const BufferData& get_vba_inspect_buf();
 
+    int64_t get_file_upload_octets() const
+    {
+        if (form_data_collector.get_is_file_upload())
+            return file_upload_octets + part_body_octets;
+
+        return file_upload_octets;
+    }
+
 protected:
     MimeDecode* decode_state = nullptr;
 
@@ -122,6 +130,8 @@ private:
     // This counter is not an accurate count of files; used only for creating a unique mime_file_id
     uint32_t file_counter = 0;
     uint32_t file_offset = 0;
+    int64_t part_body_octets = 0;
+    int64_t file_upload_octets = 0;
     uint64_t session_base_file_id = 0;
     uint64_t current_file_cache_file_id = 0;
     uint64_t current_multiprocessing_file_id = 0;
@@ -151,7 +161,7 @@ private:
     void process_content_disposition(const char* header, uint32_t header_length);
     const uint8_t* process_mime_body(const uint8_t* ptr, const uint8_t* data_end, FilePosition);
     const uint8_t* process_mime_data_paf(Packet*, const uint8_t* start, const uint8_t* end,
-        bool upload, FilePosition, AttachmentBuffer* attachment);
+        bool upload, FilePosition, AttachmentBuffer* attachment, int delimiter_octets = 0);
 
     int extract_value(const char*& start, uint32_t length);
     int extract_attribute(const char*& start, int length, const char* attr);

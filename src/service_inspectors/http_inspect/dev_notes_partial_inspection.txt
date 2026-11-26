@@ -57,6 +57,13 @@ will be subjected to partial inspection if its length is below partial_depth_bod
 the partial_depth_body parameter is set to -1, the entire body will be subjected to inspection
 regardless of its length.
 
+max_request_body_size also uses partial inspection for request bodies. The body cutter counts the
+octets it decodes, as reassemble() will put them in the message section. When a TCP segment takes
+that count over max_request_body_size and the normal flush point has not been found, the segment
+is flushed using partial inspection, so 119:307 is generated on that segment rather than at the
+end of the section. It is not done for a multipart/form-data body, whose file uploads only MIME
+processing during the inspection can leave out.
+
 The http_inspect partial inspection mechanism is invoked by http2_inspect on frame boundaries.
 
 With chunking some applications may be affected by blocks too late scenarios related to seeing part

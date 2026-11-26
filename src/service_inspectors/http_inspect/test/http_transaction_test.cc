@@ -37,6 +37,7 @@
 #include "service_inspectors/http_inspect/http_flow_data.h"
 #include "service_inspectors/http_inspect/http_inspect.h"
 #include "service_inspectors/http_inspect/http_module.h"
+#include "service_inspectors/http_inspect/http_msg_head_shared.h"
 #include "service_inspectors/http_inspect/http_msg_section.h"
 #include "service_inspectors/http_inspect/http_msg_start.h"
 #include "service_inspectors/http_inspect/http_msg_status.h"
@@ -144,6 +145,7 @@ HttpMsgSection::HttpMsgSection(const uint8_t*, const uint16_t, HttpFlowData* ses
 { }
 bool HttpMsgSection::run_detection(snort::Packet*) { return false; }
 void HttpMsgSection::clear() { }
+int32_t HttpMsgHeadShared::get_content_type() { return CT__OTHER; }
 
 HttpMsgStart::HttpMsgStart(const uint8_t* buffer, const uint16_t buf_size,
     HttpFlowData* session_data_, SourceId source_id_, bool buf_owner, Flow* flow_,
@@ -185,6 +187,7 @@ bool HttpInspect::get_fp_buf(snort::InspectionBuffer::Type, snort::Packet*,
 void HttpInspect::eval(snort::Packet*) { }
 void HttpInspect::eval(snort::Packet*, HttpCommon::SourceId, const uint8_t*, uint16_t) { }
 void HttpInspect::clear(snort::Packet*) { }
+void HttpInspect::clear(snort::Packet*, HttpFlowData*, HttpMsgSection*) { }
 bool HttpInspect::get_buf(snort::InspectionBuffer::Type, snort::Packet*, snort::InspectionBuffer&) { return false; }
 const uint8_t* HttpInspect::adjust_log_packet(snort::Packet*, uint16_t&) { return nullptr; }
 void HttpInspect::process(const uint8_t*, const uint16_t, Flow* const, SourceId, bool, Packet*) const
