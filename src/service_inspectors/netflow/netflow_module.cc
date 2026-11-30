@@ -24,6 +24,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -32,6 +33,11 @@
 
 #include "log/messages.h"
 #include "utils/util.h"
+
+#ifdef UNIT_TEST
+#include <cstdio>
+#include "catch/snort_catch.h"
+#endif
 
 using namespace snort;
 
@@ -156,6 +162,14 @@ bool NetFlowModule::end(const char* fqn, int idx, SnortConfig*)
 
     return true;
 }
+
+static bool is_number(const std::string& s)
+{
+    // fits in an int, so std::stoi cannot throw
+    return !s.empty() and s.size() <= std::numeric_limits<int>::digits10 and
+        s.find_first_not_of("0123456789") == std::string::npos;
+}
+
 bool NetFlowModule::set(const char*, Value& v, SnortConfig*)
 {
     if ( v.is("flow_memcap") )
@@ -200,6 +214,8 @@ bool NetFlowModule::set(const char*, Value& v, SnortConfig*)
                 rule_cfg.zones.emplace_back(NETFLOW_ANY_ZONE);
                 break;
             }
+            if ( !is_number(zone) )
+                return false;
             int z = std::stoi(zone);
             if ( z < 0 or z >= NETFLOW_MAX_ZONES )
                 return false;
@@ -235,6 +251,9 @@ void NetFlowModule::parse_service_id_file(const std::string& serv_id_file_path)
         std::string serv_line;
         while ( std::getline(serv_id_file, serv_line) )
         {
+            if ( !serv_line.empty() and serv_line.back() == '\r' )
+                serv_line.pop_back();
+
             std::stringstream ss(serv_line);
             std::vector<std::string> tokens;
 
@@ -252,9 +271,17 @@ void NetFlowModule::parse_service_id_file(const std::string& serv_id_file_path)
             }
 
             // Format is <port> <tcp/udp> <internal ID>
+            if ( !is_number(tokens[0]) or !is_number(tokens[2]) or std::stoi(tokens[0]) > UINT16_MAX )
+            {
+                ParseWarning(WARN_CONF,
+                    "netflow: malformed service id line (expected port 0-65535 and a non-negative ID): %s",
+                    serv_line.c_str());
+                continue;
+            }
+
             uint16_t srv_port = std::stoi(tokens[0]);
             std::string proto_str = tokens[1];
-            uint16_t id = std::stoi(tokens[2]);
+            int id = std::stoi(tokens[2]);
 
             if ( proto_str == "tcp" )
                 tcp_service_mappings[srv_port] = id;
@@ -284,3 +311,51 @@ const PegInfo* NetFlowModule::get_pegs() const
 
 ProfileStats* NetFlowModule::get_profile() const
 { return &netflow_perf_stats; }
+
+#ifdef UNIT_TEST
+
+static bool set_zones(NetFlowModule& mod, const char* zones)
+{
+    Value v(zones);
+    v.set(Parameter::find(device_rule_params, "zones"));
+    return mod.set(nullptr, v, nullptr);
+}
+
+TEST_CASE("netflow rule zones", "[netflow]")
+{
+    NetFlowModule mod;
+    REQUIRE(true == mod.begin(NETFLOW_NAME, 0, nullptr));
+
+    CHECK(true == set_zones(mod, "1 2"));
+    CHECK(true == set_zones(mod, "any"));
+    CHECK(false == set_zones(mod, "abc"));
+    CHECK(false == set_zones(mod, "1 2x"));
+    CHECK(false == set_zones(mod, "99999999999"));
+    CHECK(false == set_zones(mod, "-1"));
+    CHECK(true == set_zones(mod, std::to_string(NETFLOW_MAX_ZONES - 1).c_str()));
+    CHECK(false == set_zones(mod, std::to_string(NETFLOW_MAX_ZONES).c_str()));
+}
+
+TEST_CASE("netflow service id file", "[netflow]")
+{
+    const char path[] = "netflow_service_ids.txt";
+    {
+        std::ofstream f(path);
+        f << "80\ttcp\t676\n81\ttcp\tabc\nx\tudp\t53\n65536\ttcp\t1\n82\ttcp\t5x\n"
+            "83\ttcp\t-1\n\ttcp\t2\n84\ttcp\t9999999999\n443\ttcp\t1000001\n53\tudp\t617\r\n"
+            "65535\tudp\t999999999\n";
+    }
+
+    NetFlowModule mod;
+    CHECK_NOTHROW(mod.parse_service_id_file(path));
+    std::remove(path);
+
+    CHECK(mod.tcp_service_mappings.size() == 2);
+    CHECK(mod.tcp_service_mappings[80] == 676);
+    CHECK(mod.tcp_service_mappings[443] == 1000001);
+    CHECK(mod.udp_service_mappings.size() == 2);
+    CHECK(mod.udp_service_mappings[53] == 617);
+    CHECK(mod.udp_service_mappings[65535] == 999999999);
+}
+
+#endif
