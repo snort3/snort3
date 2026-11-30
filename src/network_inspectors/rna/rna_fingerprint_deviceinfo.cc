@@ -26,8 +26,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
-#include <sstream>
 #include <unordered_set>
 
 #include "helpers/discovery_filter.h"
@@ -73,16 +73,38 @@ void DeviceInfoRowFingerprint::set_field(DeviceInfoFieldType type, const std::st
     field_mask |= DEVICEINFO_FIELD_TO_MASK[type];
 }
 
+bool DeviceInfoRowFingerprint::parse_mac(const std::string& mac, uint8_t (&addr)[3])
+{
+    uint8_t octets[3] = { };
+    size_t count = 0;
+    size_t start = 0;
+    size_t end;
+
+    do
+    {
+        end = mac.find(':', start);
+        const std::string octet = mac.substr(start, end - start);
+
+        if (octet.empty() or octet.size() > 2 or
+            octet.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+            return false;
+
+        if (count < sizeof(octets))
+            octets[count++] = static_cast<uint8_t>(strtoul(octet.c_str(), nullptr, 16));
+
+        start = end + 1;
+    }
+    while (end != std::string::npos);
+
+    memcpy(addr, octets, sizeof(octets));
+    return true;
+}
+
 void DeviceInfoRowFingerprint::set_mac(const std::string& mac)
 {
     if (mac.empty())
         return;
-    std::istringstream ss(mac);
-    std::string tmp;
-    int i = 0;
-    while (std::getline(ss, tmp, ':') && i < 3)
-        mac_addr[i++] = static_cast<uint8_t>(std::stoul(tmp, nullptr, 16));
-    mac_addr_set = true;
+    mac_addr_set = parse_mac(mac, mac_addr);
 }
 
 DeviceInfoFpProcessor::~DeviceInfoFpProcessor()
@@ -709,6 +731,49 @@ TEST_CASE("get_rows_mac_address", "[rna_fingerprint_deviceinfo]")
     CHECK(rows[0]->mac_addr[0] == 0xA4);
     CHECK(rows[0]->mac_addr[1] == 0x83);
     CHECK(rows[0]->mac_addr[2] == 0xE7);
+}
+
+TEST_CASE("set_mac_short_octets", "[rna_fingerprint_deviceinfo]")
+{
+    DeviceInfoRowFingerprint row;
+    row.set_mac("a:B:0c:11:22:33");
+    CHECK(row.mac_addr_set == true);
+    CHECK(row.mac_addr[0] == 0x0A);
+    CHECK(row.mac_addr[1] == 0x0B);
+    CHECK(row.mac_addr[2] == 0x0C);
+}
+
+TEST_CASE("set_mac_malformed_octets", "[rna_fingerprint_deviceinfo]")
+{
+    // Regression for an uncaught exception on a malformed mac_addr octet
+    const char* const malformed[] = { "zz:11:22", "A4::E7", "1ff:11:22", "-1:11:22",
+        "0x1:11:22", " A4:83:E7", "A4:83:E7:", "A4:83:E7:zz", "fffffffffffffffffffff:11:22" };
+
+    for ( const char* mac : malformed )
+    {
+        INFO(mac);
+        DeviceInfoRowFingerprint row;
+        CHECK_NOTHROW(row.set_mac(mac));
+        CHECK(row.mac_addr_set == false);
+    }
+}
+
+TEST_CASE("push_malformed_mac_keeps_row", "[rna_fingerprint_deviceinfo]")
+{
+    DeviceInfoFpProcessor processor;
+    DeviceInfoRawFingerprint rawfp;
+    rawfp.fpid = 100600;
+    rawfp.service_type = "_hap._tcp.local";
+    rawfp.manufacturer_pattern = "md=";
+    rawfp.mac_addr = "zz:11:22";
+    CHECK_NOTHROW(processor.push(rawfp));
+    processor.make_mpse(true);
+
+    std::vector<const DeviceInfoRowFingerprint*> rows;
+    processor.get_rows("_hap._tcp.local", rows);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0]->fpid == 100600);
+    CHECK(rows[0]->mac_addr_set == false);
 }
 
 TEST_CASE("get_rows_field_mask", "[rna_fingerprint_deviceinfo]")

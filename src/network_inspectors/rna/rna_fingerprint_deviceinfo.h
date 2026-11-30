@@ -72,6 +72,7 @@ public:
 
     void set_field(DeviceInfoFieldType type, const std::string& pattern, const std::string& value);
     void set_mac(const std::string& mac);
+    static bool parse_mac(const std::string& mac, uint8_t (&addr)[3]);
     bool has_field(DeviceInfoFieldType type) const { return (field_mask & DEVICEINFO_FIELD_TO_MASK[type]) != 0; }
 };
 

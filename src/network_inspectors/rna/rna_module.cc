@@ -691,7 +691,13 @@ bool RnaModule::set(const char* fqn, Value& v, SnortConfig*)
         else if (v.is("version_value"))
             deviceinfo_fingerprint.version_value = v.get_string();
         else if (v.is("mac_addr"))
+        {
+            uint8_t octets[3];
+            if (strstr(fqn, "rna.deviceinfo_fingerprints") and
+                !DeviceInfoRowFingerprint::parse_mac(v.get_string(), octets))
+                return false;
             deviceinfo_fingerprint.mac_addr = v.get_string();
+        }
         else if (v.is("cpe_prefix"))
             deviceinfo_fingerprint.cpe_prefix = v.get_string();
         else if (v.is("cpe_postfix"))
@@ -1045,6 +1051,21 @@ TEST_CASE("RNA module", "[rna_module]")
         delete rc->deviceinfo_processor;
         delete rc;
     }
+}
+
+TEST_CASE("deviceinfo fingerprint mac_addr", "[rna_module]")
+{
+    RnaModule mod;
+    const Parameter* p = Parameter::find(rna_fp_params, "mac_addr");
+
+    Value bad("zz:11:22");
+    bad.set(p);
+    CHECK(false == mod.set("rna.deviceinfo_fingerprints.mac_addr", bad, nullptr));
+    CHECK(true == mod.set("rna.tcp_fingerprints.mac_addr", bad, nullptr));
+
+    Value good("00:11:22");
+    good.set(p);
+    CHECK(true == mod.set("rna.deviceinfo_fingerprints.mac_addr", good, nullptr));
 }
 
 TEST_CASE("Fingerprint processors tuner name", "[rna_module]")
