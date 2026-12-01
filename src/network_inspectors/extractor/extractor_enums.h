@@ -34,7 +34,7 @@ public:
         CONN,
         DNS,
         QUIC,
-        FILE,
+        FILES,
         IPS_BUILTIN,
         IPS_USER,
         ANY,
@@ -66,8 +66,8 @@ public:
             return "dns";
         case QUIC:
             return "quic";
-        case FILE:
-            return "file";
+        case FILES:
+            return "files";
         case IPS_BUILTIN:
             return "weird";
         case IPS_USER:

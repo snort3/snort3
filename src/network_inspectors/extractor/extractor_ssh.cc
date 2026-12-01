@@ -304,8 +304,8 @@ static const map<string, SshExtractor::FdNumGetFn> fd_num_getters =
 static const map<string, SshExtractor::FdBufGetFn> fd_buf_getters =
 {
     {"direction", get_direction},
-    {"client.version", get_client_version},
-    {"server.version", get_server_version},
+    {"client", get_client_version},
+    {"server", get_server_version},
     {"cipher_alg", get_cipher_alg},
     {"mac_alg", get_mac_alg},
     {"compression_alg", get_compression_alg},

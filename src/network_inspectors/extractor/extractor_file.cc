@@ -139,7 +139,7 @@ static const map<string, FileExtractor::SubGetFn> sub_getters =
 THREAD_LOCAL const snort::Connector::ID* FileExtractor::log_id = nullptr;
 
 FileExtractor::FileExtractor(Extractor& i, uint32_t t, const vector<string>& fields)
-    : ExtractorEvent(ServiceType::FILE, i, t)
+    : ExtractorEvent(ServiceType::FILES, i, t)
 {
     for (const auto& f : fields)
     {

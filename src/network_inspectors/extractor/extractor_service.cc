@@ -151,7 +151,7 @@ ExtractorService* ExtractorService::make_service(Extractor& ins, const ServiceCo
         srv = new QuicExtractorService(cfg.tenant_id, cfg.fields, cfg.on_events, cfg.service, ins);
         break;
 
-    case ServiceType::FILE:
+    case ServiceType::FILES:
         srv = new FileExtractorService(cfg.tenant_id, cfg.fields, cfg.on_events, cfg.service, ins);
         break;
 
@@ -277,7 +277,7 @@ void ExtractorService::validate(const ServiceConfig& cfg)
         validate_fields(QuicExtractorService::blueprint, cfg.fields);
         break;
 
-    case ServiceType::FILE:
+    case ServiceType::FILES:
         validate_events(FileExtractorService::blueprint, cfg.on_events);
         validate_fields(FileExtractorService::blueprint, cfg.fields);
         break;
@@ -366,7 +366,7 @@ const ServiceBlueprint SshExtractorService::blueprint =
     {
         "version",
         "direction",
-        "client.version",
+        "client",
         "client.kex_alg",
         "client.host_key_alg",
         "client.cipher_c2s_alg",
@@ -375,7 +375,7 @@ const ServiceBlueprint SshExtractorService::blueprint =
         "client.mac_s2c_alg",
         "client.compression_c2s_alg",
         "client.compression_s2c_alg",
-        "server.version",
+        "server",
         "server.kex_alg",
         "server.host_key_alg",
         "server.cipher_c2s_alg",
@@ -806,7 +806,7 @@ TEST_CASE("Service Type", "[extractor]")
         ServiceType conn = ServiceType::CONN;
         ServiceType dns = ServiceType::DNS;
         ServiceType quic = ServiceType::QUIC;
-        ServiceType file = ServiceType::FILE;
+        ServiceType files = ServiceType::FILES;
         ServiceType weird = ServiceType::IPS_BUILTIN;
         ServiceType notice = ServiceType::IPS_USER;
         ServiceType any = ServiceType::ANY;
@@ -817,7 +817,7 @@ TEST_CASE("Service Type", "[extractor]")
         CHECK_FALSE(strcmp("ftp", ftp.c_str()));
         CHECK_FALSE(strcmp("ssl", ssl.c_str()));
         CHECK_FALSE(strcmp("conn", conn.c_str()));
-        CHECK_FALSE(strcmp("file", file.c_str()));
+        CHECK_FALSE(strcmp("files", files.c_str()));
         CHECK_FALSE(strcmp("dns", dns.c_str()));
         CHECK_FALSE(strcmp("quic", quic.c_str()));
         CHECK_FALSE(strcmp("weird", weird.c_str()));

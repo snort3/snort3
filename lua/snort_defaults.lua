@@ -1411,9 +1411,9 @@ default_extractor_quic_fields =
 
 default_extractor_ssh_fields =
     'version direction  kex_alg host_key_alg cipher_alg mac_alg compression_alg ' ..
-    'client.version client.kex_alg client.host_key_alg client.cipher_c2s_alg client.cipher_s2c_alg ' ..
+    'client client.kex_alg client.host_key_alg client.cipher_c2s_alg client.cipher_s2c_alg ' ..
     'client.mac_c2s_alg client.mac_s2c_alg client.compression_c2s_alg client.compression_s2c_alg ' ..
-    'server.version server.kex_alg server.host_key_alg server.cipher_c2s_alg server.cipher_s2c_alg ' ..
+    'server server.kex_alg server.host_key_alg server.cipher_c2s_alg server.cipher_s2c_alg ' ..
     'server.mac_c2s_alg server.mac_s2c_alg server.compression_c2s_alg server.compression_s2c_alg'
 
 default_extractor_ssl_fields =
@@ -1440,7 +1440,7 @@ default_extractor =
             fields = default_extractor_common_fields .. default_extractor_dns_fields
         },
         {
-            service = 'file', on_events = 'eof',
+            service = 'files', on_events = 'eof',
             fields = default_extractor_common_fields .. default_extractor_file_fields
         },
         {

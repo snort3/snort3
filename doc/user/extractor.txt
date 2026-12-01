@@ -134,7 +134,7 @@ Fields supported for SSH:
 
 * `version` - major version
 * `direction` - direction of the connection (LAN/WAN outbound/inbound)
-* `client.version` - the client's version string
+* `client` - the client's version string
 * `client.kex_alg` - key exchange algorithms listed by client
 * `client.host_key_alg` - server host key algorithms listed by client
 * `client.cipher_c2s_alg` - symmetric encryption algorithms (client-to-server direction) listed by client
@@ -143,7 +143,7 @@ Fields supported for SSH:
 * `client.mac_s2c_alg` - MAC algorithms (server-to-client direction) listed by client
 * `client.compression_c2s_alg` - compression algorithms (client-to-server direction) listed by client
 * `client.compression_s2c_alg` - compression algorithms (server-to-client direction) listed by client
-* `server.version` - the server's version string
+* `server` - the server's version string
 * `server.kex_alg` - key exchange algorithms listed by server
 * `server.host_key_alg` - server host key algorithms listed by server
 * `server.cipher_c2s_alg` - symmetric encryption algorithms (client-to-server direction) listed by server
@@ -275,17 +275,17 @@ uppercase letters denoting client-side events and lowercase letters for server-s
 | x      |                          | history incomplete
 |===============================================================================
 
-Fields supported for file:
+Fields supported for files:
 
 * `filename` - filename from headers in network protocols
 * `fuid` - unique file identifier
 * `source` - a protocol associated with the file
-* `inspector` - inspector associated with the file analysis
-* `mime_type` - mime attachment type (or file type identified by file magic)
+* `analyzers` – assigned service inspectors
+* `mime_type` - MIME type provided by file magic match
 * `is_orig` - if sender was originator of the file transfer
 * `seen_bytes` - number of bytes processed for analysis
 * `total_bytes` - total file size in bytes
-* 'duration' - duration the file was analyzed for, in seconds
+* `duration` - duration the file was analyzed for, in seconds
 * `timeout` - if file analysis timed out
 * `sha256` - SHA256 digest of the file contents
 * `extracted`- name of captured file
