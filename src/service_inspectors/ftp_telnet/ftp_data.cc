@@ -107,10 +107,14 @@ static void FTPDataProcess(
         data_ssn->packet_flags |= FTPDATA_FLG_FILENAME_SET;
     }
 
-    // Ignore the rest of this transfer if file processing is complete
-    // and status is returned false (eg sig not enabled, sig depth exceeded etc)
-    // and no IPS rules are configured.
-    if (!status)
+    // Ignore the rest of this transfer if no IPS rules are configured and
+    // file processing is done: status is returned false (eg sig not enabled,
+    // sig depth exceeded etc) or the file completed before its last data
+    // (eg cached verdict hit, type found with signature disabled).
+    const bool file_done = !status or
+        (!isFileEnd(data_ssn->position) and file_flows->is_file_processing_complete());
+
+    if (file_done)
     {
         const IpsPolicy* empty_policy = snort::get_empty_ips_policy(p->context->conf);
         if (empty_policy->policy_id == p->flow->ips_policy_id)

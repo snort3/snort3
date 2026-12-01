@@ -868,13 +868,21 @@ bool FileContext::process(Packet* p, const uint8_t* file_data, int data_size,
         return false;
     }
 
+    if (processing_complete and position != SNORT_FILE_FULL)
+    {
+        processed_bytes += data_size;
+        return true;
+    }
+
     if (cacheable and (FileService::get_file_cache()->cached_verdict_lookup(p, this, policy, file_data, data_size) !=
         FILE_VERDICT_UNKNOWN))
     {
         file_counts.file_cache_hits++;
         FILE_DEBUG(file_trace, DEFAULT_TRACE_OPTION_ID, TRACE_INFO_LEVEL,
             p, "file process completed in file context process\n");
-        processing_complete = true;
+        processed_bytes += data_size;
+        if (verdict != FILE_VERDICT_PENDING)
+            processing_complete = true;
         return true;
     }
     else if (cacheable)
@@ -1444,6 +1452,44 @@ TEST_CASE ("observed bytes track the current processing pass", "[file_info]")
     CHECK (completed_size == current.get_observed_bytes());
     CHECK (completed_size == current.get_file_size());
     CHECK (true == current.processing_complete);
+}
+
+TEST_CASE ("completed cached file tracks continuation bytes", "[file_info]")
+{
+    constexpr int cached_chunk_size = 11;
+    constexpr int second_chunk_size = 17;
+    constexpr int third_chunk_size = 23;
+    constexpr int size_after_second_chunk =
+        cached_chunk_size + second_chunk_size;
+    constexpr int final_observed_size =
+        cached_chunk_size + second_chunk_size + third_chunk_size;
+
+    FileConfig config;
+    FileContext current;
+    Packet packet(false);
+    const uint8_t data[third_chunk_size] = {};
+
+    current.set_config(&config);
+    current.config_file_signature(true);
+
+    current.update_file_size(cached_chunk_size, SNORT_FILE_START);
+    current.verdict = FILE_VERDICT_LOG;
+    current.processing_complete = true;
+
+    CHECK (cached_chunk_size == current.get_processed_bytes());
+    CHECK (cached_chunk_size == current.get_observed_bytes());
+
+    // cppcheck-suppress comparisonOfFuncReturningBoolError
+    REQUIRE (current.process(&packet, data, second_chunk_size,
+        SNORT_FILE_MIDDLE, nullptr));
+    CHECK (size_after_second_chunk == current.get_processed_bytes());
+    CHECK (size_after_second_chunk == current.get_observed_bytes());
+
+    // cppcheck-suppress comparisonOfFuncReturningBoolError
+    REQUIRE (current.process(&packet, data, third_chunk_size,
+        SNORT_FILE_END, nullptr));
+    CHECK (final_observed_size == current.get_processed_bytes());
+    CHECK (final_observed_size == current.get_observed_bytes());
 }
 
 TEST_CASE ("cache refresh preserves current-pass observed bytes", "[file_info]")

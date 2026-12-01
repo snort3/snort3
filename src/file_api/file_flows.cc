@@ -207,6 +207,9 @@ static void release_context(Flow* flow)
         flow->sub_mem(sizeof(FileContext));
 }
 
+bool FileFlows::is_file_processing_complete() const
+{ return main_context and main_context->processing_complete; }
+
 FileContext* FileFlows::get_current_file_context()
 {
     if (current_file_id)
@@ -551,7 +554,8 @@ bool FileFlows::file_process(Packet* p, const uint8_t* file_data, int data_size,
     set_current_file_context(context);
     context->set_weak_file_name((const char*)fname, name_size);
 
-    context->set_signature_state(gen_signature);
+    if (!context->processing_complete)
+        context->set_signature_state(gen_signature);
     bool file_process_ret = context->process(p, file_data, data_size, position, file_policy);
     if (PacketTracer::is_daq_activated())
         populate_trace_data(context);

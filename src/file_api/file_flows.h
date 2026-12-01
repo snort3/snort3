@@ -115,6 +115,8 @@ public:
         FilePosition=SNORT_FILE_POSITION_UNKNOWN, const uint8_t* fname = nullptr, uint32_t name_size = 0,
         const uint8_t* url = nullptr, uint32_t url_size = 0, const std::string& host_name = "", const bool is_partial = false);
 
+    bool is_file_processing_complete() const;
+
     static unsigned file_flow_data_id;
 
     void set_file_policy(FilePolicyBase* fp)
