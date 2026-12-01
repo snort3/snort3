@@ -274,6 +274,12 @@ const StreamBuffer HttpStreamSplitter::reassemble(Flow* flow, unsigned total,
                 {
                     session_data->trailer_prep(source_id);
                 }
+                else if (session_data->type_expected[source_id] == SEC_BODY_HX &&
+                    session_data->hx_body_state[source_id] == HX_BODY_COMPLETE)
+                {
+                    delete session_data->compress[source_id];
+                    session_data->compress[source_id] = nullptr;
+                }
             }
         }
         return { nullptr, 0 };

@@ -34,6 +34,39 @@ using namespace HttpEnums;
 using namespace HttpCommon;
 using namespace snort;
 
+static bool acquire_slot(std::atomic_uint32_t& acquired_slots, uint32_t max_slots)
+{
+    uint32_t current_slots = acquired_slots.load(std::memory_order_relaxed);
+
+    while ( true )
+    {
+        if ( max_slots != 0 and current_slots >= max_slots )
+        {
+            debug_logf(http_trace, TRACE_COMPRESS, nullptr,
+                "Compress: slot not acquired, current %u, max %u\n", current_slots, max_slots);
+            return false;
+        }
+
+        if ( acquired_slots.compare_exchange_weak(current_slots, current_slots + 1,
+            std::memory_order_relaxed) )
+        {
+            debug_logf(http_trace, TRACE_COMPRESS, nullptr,
+                "Compress: slot acquired, current %u\n", current_slots + 1);
+            return true;
+        }
+    }
+}
+
+static void release_slot(std::atomic_uint32_t& acquired_slots)
+{
+    [[maybe_unused]] const uint32_t previous_slots =
+        acquired_slots.fetch_sub(1, std::memory_order_relaxed);
+    assert(previous_slots > 0);
+
+    debug_logf(http_trace, TRACE_COMPRESS, nullptr,
+        "Compress: slot released, current %u\n", previous_slots - 1);
+}
+
 bool HttpCompressStream::is_high_expansion(size_t consumed, size_t produced) const
 {
     if ( max_expansion_ratio < 0 )
@@ -370,6 +403,8 @@ void BrotliStream::brotli_free(void* opaque, void* address)
     static_cast<BrotliStream*>(opaque)->track_free(address);
 }
 
+std::atomic_uint32_t BrotliStream::acquired_slots { 0 };
+
 BrotliStream::BrotliStream(int32_t max_ratio, Flow* flow)
     : HttpCompressStream(CMP_BROTLI, max_ratio, flow)
     , state { nullptr }
@@ -385,19 +420,30 @@ BrotliStream::~BrotliStream()
         return;
 
     BrotliDecoderDestroyInstance(state);
+    release_slot(acquired_slots);
 
     debug_logf(http_trace, TRACE_COMPRESS, nullptr, "Compress: brotli cleared\n");
 }
 
-bool BrotliStream::init()
+bool BrotliStream::init(uint32_t max_active, HttpInfractions* const infractions,
+    HttpEventGen* const events)
 {
     assert(state == nullptr);
+
+    if ( !acquire_slot(acquired_slots, max_active) )
+    {
+        events->create_event(EVENT_BROTLI_DECOMPRESSOR_LIMIT);
+        *infractions += INF_BROTLI_DECOMPRESSOR_LIMIT;
+        HttpModule::increment_peg_counts(PEG_BROTLI_DECOMPRESSOR_LIMIT);
+        return false;
+    }
 
     state = BrotliDecoderCreateInstance(brotli_alloc, brotli_free, this);
 
     if ( state == nullptr )
     {
         assert(false);
+        release_slot(acquired_slots);
         return false;
     }
 
@@ -570,12 +616,13 @@ HttpCompressStream* HttpCompressStream::create(CompressId compression,
         {
             events->create_event(EVENT_BROTLI_DISABLED);
             *infractions += INF_BROTLI_DISABLED;
+            HttpModule::increment_peg_counts(PEG_COMPRESSED_BROTLI_SKIPPED);
             return nullptr;
         }
 
         auto* const stream = new BrotliStream(decompression_param.max_expansion_ratio, flow);
 
-        if ( stream->init() )
+        if ( stream->init(decompression_param.max_brotli_decompressors, infractions, events) )
             return stream;
 
         delete stream;

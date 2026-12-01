@@ -375,6 +375,7 @@ const RuleMap HttpModule::http_events[] =
     { EVENT_CONTENT_TYPE_NOT_ALLOWED,   "Content-Type not allowed" },
     { EVENT_REQUEST_BODY_SIZE_TOO_LONG, "maximum request body size exceeded" },
     { EVENT_DENIED_METACHARACTERS,      "denied metacharacters present" },
+    { EVENT_BROTLI_DECOMPRESSOR_LIMIT,  "maximum allowed number of brotli decompressors reached" },
     { 0, nullptr }
 };
 
@@ -441,6 +442,8 @@ const PegInfo HttpModule::peg_names[PEG_COUNT_MAX+1] =
     { CountType::SUM, "inspection_outcomes", "HTTP inspection outcome notifications published" },
     { CountType::SUM, "max_request_body_exceeded",
         "total number of requests exceeding the configured maximum request body size" },
+    { CountType::SUM, "brotli_decompressor_limit", "brotli HTTP bodies over decompressor limit" },
+    { CountType::SUM, "compressed_brotli_skipped", "brotli HTTP bodies skipped with brotli decompression disabled" },
     { CountType::END, nullptr, nullptr }
 };
 

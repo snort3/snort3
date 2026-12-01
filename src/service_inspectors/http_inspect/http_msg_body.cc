@@ -66,6 +66,7 @@ static void init_decode_infs()
     decode_infs += INF_DEFLATE_FAILURE;
     decode_infs += INF_BROTLI_FAILURE;
     decode_infs += INF_BROTLI_DISABLED;
+    decode_infs += INF_BROTLI_DECOMPRESSOR_LIMIT;
 }
 
 static int _init_decode_infs __attribute__((unused)) = (static_cast<void>(init_decode_infs()), 0);

@@ -186,7 +186,11 @@ const Parameter HttpModule::http_params[] =
 #ifdef HAVE_BROTLI
     { "decompress_brotli", Parameter::PT_BOOL, nullptr, "false",
       "enable brotli decompression" },
+
+    { "max_brotli_decompressors", Parameter::PT_INT, "0:max32", "0",
+      "maximum number of brotli decompressors active at the same time (0 is unlimited)" },
 #endif
+
     { "max_request_size", Parameter::PT_INT, "-1:65536", "0",
       "maximum size of a http request (0 disabled, -1 no limit)" },
 
@@ -503,6 +507,10 @@ bool HttpModule::set(const char*, Value& val, SnortConfig*)
     {
         params->decompression_param.decompress_brotli = val.get_bool();
     }
+    else if (val.is("max_brotli_decompressors"))
+    {
+        params->decompression_param.max_brotli_decompressors = val.get_uint32();
+    }
 #endif
 
 #ifdef REG_TEST
@@ -572,6 +580,13 @@ bool HttpModule::end(const char* fqn, int, SnortConfig*)
         ParseWarning(WARN_CONF, "Meaningless to do bare byte when not doing UTF-8");
         params->uri_param.utf8_bare_byte = false;
     }
+
+#ifdef HAVE_BROTLI
+    if (!params->decompression_param.decompress_brotli and
+        params->decompression_param.max_brotli_decompressors != 0)
+        ParseWarning(WARN_CONF, "http_inspect.max_brotli_decompressors has no effect "
+            "unless http_inspect.decompress_brotli is enabled");
+#endif
 
     if (params->uri_param.iis_unicode)
     {

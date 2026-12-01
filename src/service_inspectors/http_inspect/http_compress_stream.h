@@ -20,6 +20,7 @@
 #ifndef HTTP_COMPRESS_STREAM_H
 #define HTTP_COMPRESS_STREAM_H
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 
@@ -123,13 +124,16 @@ public:
     BrotliStream& operator=(BrotliStream&& other) = delete;
     ~BrotliStream() override;
 
-    bool init();
+    bool init(uint32_t max_active, HttpInfractions* const infractions,
+        HttpEventGen* const events);
 
     std::optional<uint32_t> decompress(const uint8_t* src, uint32_t src_size,
         uint8_t* dst, uint32_t& dst_size, bool at_start,
         HttpInfractions* const infractions, HttpEventGen* const events) override;
 
 private:
+    static std::atomic_uint32_t acquired_slots;
+
     static void on_metadata_start(void* opaque, size_t size);
     static void on_metadata_chunk(void* opaque, const uint8_t* data, size_t size);
 

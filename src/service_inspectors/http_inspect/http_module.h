@@ -124,6 +124,7 @@ public:
         int32_t max_expansion_ratio = -1;
 #ifdef HAVE_BROTLI
         bool decompress_brotli = false;
+        uint32_t max_brotli_decompressors = 0;
 #endif
     };
     DecompressionParam decompression_param;

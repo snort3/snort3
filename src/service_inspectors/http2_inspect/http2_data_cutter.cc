@@ -23,6 +23,7 @@
 
 #include "http2_data_cutter.h"
 
+#include "service_inspectors/http_inspect/http_compress_stream.h"
 #include "service_inspectors/http_inspect/http_flow_data.h"
 #include "service_inspectors/http_inspect/http_stream_splitter.h"
 
@@ -335,6 +336,12 @@ void Http2DataCutter::discarded_frame_cleanup(Http2Stream* const stream)
 
     if (stream == nullptr or !stream->is_end_stream_on_data_flush(source_id))
         return;
+
+    if (auto* const http_flow = stream->get_hi_flow_data())
+    {
+        delete http_flow->compress[source_id];
+        http_flow->compress[source_id] = nullptr;
+    }
 
     if (stream->get_state(source_id) < STREAM_COMPLETE)
     {

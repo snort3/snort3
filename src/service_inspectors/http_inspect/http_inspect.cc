@@ -261,6 +261,8 @@ void HttpInspect::show(const SnortConfig*) const
         params->decompression_param.max_expansion_ratio, -1);
 #ifdef HAVE_BROTLI
     ConfigLogger::log_flag("decompress_brotli", params->decompression_param.decompress_brotli);
+    ConfigLogger::log_limit("max_brotli_decompressors",
+        params->decompression_param.max_brotli_decompressors, 0u);
 #endif
     ConfigLogger::log_limit("max_request_size", params->max_request_size, -1, 0);
     ConfigLogger::log_limit("max_request_line_length", params->max_request_line_length, -1, 0);

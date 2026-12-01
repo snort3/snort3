@@ -275,6 +275,31 @@ in HTTP requests and responses. This format is vulnerable to decompression
 bombs which have a high compression ratio for repetitive data and can
 significantly slow down the system.
 
+When decompress_brotli is false, brotli bodies are inspected without
+decompression and 119:297 is generated. The compressed_brotli_skipped peg
+counts these bodies. A body is counted when brotli is the last encoding in
+its Content-Encoding header. Nothing is counted when unzip is false.
+
+===== max_brotli_decompressors
+
+max_brotli_decompressors limits the number of brotli compressed bodies that
+can be decompressed at the same time. This bounds the memory used for brotli
+decompression. The default is 0, no limit.
+
+decompress_brotli = true is required for this option to have effect.
+
+When the limit is reached, new brotli bodies are inspected without
+decompression and 119:309 is generated. Bodies that are already being
+decompressed are not affected.
+
+All http_inspect instances and packet threads share one count of active
+brotli decompressors, and each instance checks that count against its own
+limit. When every instance has a limit, the highest one is the most
+decompressors that can be active at once. An instance with no limit can
+keep adding decompressors even after other instances have reached their
+limits. A body that does not get a decompressor is inspected without
+decompression, and is not decompressed later even if one becomes free.
+
 ===== max_mime_attach
 
 HTTP request message bodies may be in MIME format. Each file attachment is

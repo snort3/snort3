@@ -64,6 +64,7 @@ public:
     FLOW_DATA_SIZE_OF_EXTRA(HttpFlowData,
         2 * sizeof(HttpInfractions) + 2 * sizeof(HttpEventGen))
 
+    friend class Http2DataCutter;
     friend class HttpBodyCutter;
     friend class HttpInspect;
     friend class HttpJSNorm;

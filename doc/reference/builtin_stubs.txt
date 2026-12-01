@@ -1362,6 +1362,11 @@ that are not decompressed are counted as received.
 In a multipart/form-data body, the contents of a form-data part with a non-empty filename
 are not counted.
 
+119:309
+
+A Brotli-compressed HTTP body was not decompressed because the configured maximum number of
+active Brotli decompressors had been reached.
+
 121:1
 
 Invalid flag set on HTTP/2 frame header

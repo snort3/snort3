@@ -23,6 +23,14 @@ HttpCompressStream has the following implementations:
   TCP segment can produce more output than fits in one PDU buffer.
   If brotli is disabled at runtime, EVENT_BROTLI_DISABLED
   and INF_BROTLI_DISABLED are raised.
+  Brotli has an option, max_brotli_decompressors, to limit the number
+  of BrotliStreams that exist at the same time. It is implemented as a
+  slot counter, BrotliStream::acquired_slots, shared by all packet
+  threads and all http_inspect instances, while each instance checks it
+  against its own limit. BrotliStream::init() acquires a slot before
+  creating the decoder and the destructor releases it. If no slot is
+  free, init() raises EVENT_BROTLI_DECOMPRESSOR_LIMIT, create() returns
+  null, and the body is inspected without decompression.
 
 ==== Internal inspection loop for compressed bodies
 

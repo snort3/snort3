@@ -23,6 +23,8 @@
 
 #include "http_msg_body_hx.h"
 
+#include "http_compress_stream.h"
+
 using namespace HttpCommon;
 
 void HttpMsgBodyHX::update_flow()
@@ -33,6 +35,11 @@ void HttpMsgBodyHX::update_flow()
         update_depth();
     else if (session_data->hx_body_state[source_id] == HX_BODY_COMPLETE_EXPECT_TRAILERS)
         session_data->trailer_prep(source_id);
+    else if (session_data->hx_body_state[source_id] == HX_BODY_COMPLETE)
+    {
+        delete session_data->compress[source_id];
+        session_data->compress[source_id] = nullptr;
+    }
 }
 
 #ifdef REG_TEST
