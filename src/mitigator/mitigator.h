@@ -56,6 +56,7 @@ bool mitigator_is_enabled();
 SO_PUBLIC bool mitigator_disable();
 bool mitigator_enable_module(const std::string& module_name);
 bool mitigator_disable_module(const std::string& module_name);
+void mitigator_exec_post_daemonize();
 
 void handle_block_action(Packet* p, const MitigationActionException& e);
 void handle_drop_action(Packet* p, const MitigationActionException& e);

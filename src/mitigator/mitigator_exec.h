@@ -25,10 +25,22 @@
 
 #include "main/snort_types.h"
 
+enum class MitigatorExecMode
+{
+    PROCESS,
+    THREAD
+};
+
 void mitigator_exec_set_script(const std::string& value);
+void mitigator_exec_set_mode(MitigatorExecMode mode);
 bool mitigator_exec_configured();
 bool mitigator_exec_start();
 void mitigator_exec_notify(uint32_t pid);
 void mitigator_exec_shutdown();
+
+namespace snort
+{
+void mitigator_exec_post_daemonize();
+}
 
 #endif

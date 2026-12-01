@@ -567,8 +567,16 @@ static void snuff_stdio()
 // to that.  We can also consider updating to have the child execve().
 // Note that there are system tools for daemonization these days.  See
 // daemon(3) and search deprecated daemonomicon for more.
-void daemonize()
+void daemonize(bool daemon)
 {
+    if ( !daemon or getppid() == 1 )
+    {
+#ifdef CRASH_MITIGATOR
+        mitigator_exec_post_daemonize();
+#endif
+        return;
+    }
+
     // don't daemonize more than once
     if ( getppid() == 1 )
         return;
@@ -612,6 +620,10 @@ void daemonize()
 
     if ( SnortConfig::get_conf()->use_log_buffered() )
         BatchedLogger::BatchedLogManager::restart_after_fork();
+
+#ifdef CRASH_MITIGATOR
+    mitigator_exec_post_daemonize();
+#endif
 
     pid_t ppid = getppid();
 

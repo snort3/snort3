@@ -224,6 +224,8 @@ void MitigatorModule::generate_params()
             "modules mitigator option");
         params.emplace_back("exec", Parameter::PT_STRING, nullptr, nullptr,
             "comma-separated executable path and arguments invoked on each mitigated signal");
+        params.emplace_back("exec_mode", Parameter::PT_ENUM, "process | thread", "thread",
+            "execution mode: process (dedicated child process) or thread (dedicated thread in main process)");
         params.emplace_back(nullptr, Parameter::PT_MAX, nullptr, nullptr, nullptr);
 
         return params;
@@ -266,6 +268,16 @@ bool MitigatorModule::set(const char* fqn, Value& v, SnortConfig*)
             return true;
         }
         mitigator_exec_set_script(v.get_string());
+        return true;
+    }
+
+    if ( v.is("exec_mode") )
+    {
+        std::string mode = v.get_string();
+        if ( mode == "process" )
+            mitigator_exec_set_mode(MitigatorExecMode::PROCESS);
+        else if ( mode == "thread" )
+            mitigator_exec_set_mode(MitigatorExecMode::THREAD);
         return true;
     }
 

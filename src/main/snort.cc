@@ -431,9 +431,7 @@ void Snort::setup(int argc, char* argv[])
 
     init(argc, argv);
     const SnortConfig* sc = SnortConfig::get_conf();
-
-    if ( sc->daemon_mode() )
-        daemonize();
+    daemonize(sc->daemon_mode());
 
     // this must follow daemonization
     snort_main_thread_pid = gettid();

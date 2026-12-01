@@ -50,7 +50,7 @@ void install_oops_handler();
 void remove_oops_handler();
 void help_signals();
 
-void daemonize();
+void daemonize(bool);
 void set_quick_exit(bool);
 void set_main_thread();
 

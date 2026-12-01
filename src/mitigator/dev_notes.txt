@@ -180,25 +180,66 @@ passed before the PID. Empty tokens between or after commas (e.g.
 arguments. A leading comma produces an empty executable path, which
 disables notifications with a parse warning at startup.
 
+The `exec_mode` option controls how the script executor runs:
+
+    mitigator =
+    {
+        exec = './notify.sh',
+        exec_mode = 'thread',
+        modules = { ... }
+    }
+
+* `thread`: creates a dedicated thread in the main Snort process
+* `process`: forks a dedicated child process
+
 **Architecture**
 
-A persistent child process is forked at config time from
-`MitigatorModule::end()`. On Linux, the child sets its process name
-to `snort3_sig_exec` via `prctl(PR_SET_NAME)` so it is distinguishable
-from the main Snort process in tools like `ps` and `pidof`. The child
-redirects stdin/stdout to /dev/null, sets umask(077), resets SIGCHLD
-to SIG_DFL, and blocks on a Unix socket waiting for notifications.
+**Thread mode (default):** A dedicated thread is created in the main Snort
+process after daemonization (if enabled) during `Snort::setup()`. The thread
+blocks on a Unix socket waiting for notifications. Thread creation is deferred
+until after `daemonize()` because the daemon fork preserves only the calling
+thread—starting earlier would lose the executor.
 
-On each mitigated signal, the parent sends the Snort PID over the
-socket. The child then fork+exec's the configured script with the
-PID as the last argument.
+**Process mode:** A persistent child process is forked at config time from
+`MitigatorModule::end()`. On Linux, the child sets its process name to
+`snort3_sig_exec` via `prctl(PR_SET_NAME)`. The child redirects stdin/stdout
+to /dev/null, sets umask(077), resets SIGCHLD to SIG_DFL, and blocks on a
+Unix socket waiting for notifications.
 
-* The child inherits the parent's privileges at fork time.
-* The child is a persistent process (~20-30 KB overhead). It avoids
+On each mitigated signal, the parent (or main thread) sends the Snort PID
+over the socket. The executor (child process or thread) then fork+exec's the
+configured script with the PID as the last argument. Thread mode opens
+/dev/null once during executor startup (before entering any chroot) and keeps
+it open, so script stdin redirection works even if /dev/null becomes
+unavailable later. The script child uses only async-signal-safe operations
+(dup2, umask, close_range, getrlimit, close, execv, write, _exit) to avoid
+deadlock. It redirects stdin to the pre-opened /dev/null descriptor to prevent
+blocking on terminal reads (stdout and stderr are left alone so scripts can
+write output), sets umask(077) for restrictive file permissions, and closes
+all inherited descriptors using close_range(2) where available (Linux 5.9+,
+FreeBSD 12.2+), or falls back to a close() loop bounded by the RLIMIT_NOFILE
+hard limit (rlim_max), which covers all possibly-open descriptors even if the
+soft limit was lowered. This prevents leaking Snort's control listener,
+notification writer, and other unrelated file descriptors. The socketpair is
+created with SOCK_CLOEXEC where available.
+
+* Process mode: the child inherits the parent's privileges at fork time.
+  The child is a persistent process (~20-30 KB overhead). It avoids
   forking on the packet-processing path during signal recovery.
+* Thread mode: the thread runs with the same privileges as the main
+  process. Memory overhead is minimal (~10 KB stack). The executor handles
+  SIGCHLD = SIG_IGN (auto-reaping) gracefully—if the script child is
+  automatically reaped, waitpid() returns ECHILD and the executor continues
+  without blocking. The executor thread is created detached and is not
+  joined on normal shutdown. If Snort exits while the executor is waiting
+  for a script to complete, process termination kills the thread and
+  queued notifications are discarded. This tradeoff prioritizes main
+  process stability over guaranteeing delivery of every notification
+  during shutdown—crashes are logged to stderr regardless of script
+  execution status.
 * The script path is configured in `snort.lua`.
 * On shutdown, `mitigator_disable()` closes the socket. The child
-  detects EOF and exits on its own.
+  process or thread detects EOF and exits on its own.
 * The Abort action intentionally does not trigger script execution
   to avoid duplicate invocations with external process managers that
   run their own crash-handling scripts on process termination.
