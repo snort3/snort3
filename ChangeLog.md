@@ -1,3 +1,68 @@
+2026-12-01: 3.13.3.0
+
+* appid, http_inspect: use publisher ids cached at configure time
+* appid: add tls host null check
+* appid: improve ODP context validation for certificate-based detection
+* backtrace: address cppcheck warning for unreachable code test
+* backtrace: implement CPU register dump
+* batched_logger: address cppcheck unusedFunction findings
+* binder: match no proto for packets without a session type
+* binder: select the inspector by transport when a service is shared
+* cip: improve Multiple Service Packet offset validation
+* codecs/gtp: fix encode so active responses are sent for GTP-U traffic
+* dce_rpc: widen the CO auth length accumulator so it cannot wrap around
+* decompress: harden zip skip-length handling
+* detection: add a timeline trace of inspection, policy changes, and detection
+* detection: break equal-length match ties by sid in every build
+* detection: share equal RTNs while applying rule states
+* detection: update shared RTN count handling
+* dns: improve TTL update handling
+* extractor: update file service name and ssh field names
+* file_api: expose observed file bytes
+* file_api: fix cache-clear cppcheck findings
+* file_api: fix duplicate file verdict processing for FTP cached files
+* file_api: validate file policy rule sha256 as 64 hex digits
+* flow, ha: improve KEEP_FLOW handling on rejected/deleted HA imports
+* flow: account for 4/8-bytes alignment on 32-bit platforms
+* framework: enhance validation of embedded CIP path config variable
+* ftp_telnet: improve data channel file inspection coverage for alternate transfer modes
+* ftp_telnet: improve date format validation
+* helpers: address cppcheck warnings
+* http: add denied metacharacter enforcement
+* http2_inspect: improve pseudo-header validation
+* http2_inspect: stub the Http2Frame virtuals in the flow desync test
+* http_inspect: add repeated header enforcement
+* http_inspect: add an option to limit the number of brotli decompressors
+* http_inspect: alert when a request body exceeds max_request_body_size
+* http_inspect: count request limit violations on incomplete requests
+* http_inspect: move HTTP_CLASSIC_BUFFER_NAMES to http_common.h
+* http_inspect: publish client HTTP inspection outcomes
+* js_norm: concatenate template literals added by the plus operator
+* js_norm: keep tracking an alias through operators in the initializer
+* latency: improve retry handling in rule evaluation
+* log: enable batched logging by default
+* main: expose top-level commands under "snort" in sandbox mode
+* main: increase alt signal stack size and add a guard page
+* main: suppress cppcheck syntax error
+* main: suppress the cppcheck unusedFunction warning on the trace_detection_policy_changes stub
+* memory: reduce per-flow accounting overhead on connection setup
+* memory: track allocations from additional inspectors
+* mitigator: clean up context after non-void function call
+* mitigator: extend 'exec' configuration with optional parameters
+* mitigator: introduce 'thread' signalling mode
+* mitigator: introduce exec hook
+* mitigator: name the child process
+* mitigator: type-check Ignore-policy against non-void function call
+* netflow: parse service id and zone numbers without throwing
+* netflow: validate v9 IPv6 address field length
+* rna: identify devices based on mac address
+* rna: reject malformed deviceinfo fingerprint mac_addr octets
+* service_inspectors: use splitter direction, not the scan packet's
+* sip: reject stale ropts buffers
+* ssl: stop inspecting TLS 1.3 flows after TLS handshake
+* stream_tcp: improve ISN tracking during handshake repair
+* wizard: improve dce_udp service detection
+
 2026-11-04: 3.13.2.0
 
 * appid: add nullptr string validation

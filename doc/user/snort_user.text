@@ -8,20 +8,17 @@ Snort 3 User Manual
 The Snort Team
 
 Revision History
-Revision 3.13.3.0 2026-11-05 12:14:57 EST TST
+Revision 3.13.3.0 2026-12-01 17:19:26 EST TST
 
 ---------------------------------------------------------------------
 
 Table of Contents
 
 1. Overview
-
     1.1. First Steps
     1.2. Configuration
     1.3. Output
-
 2. Concepts
-
     2.1. Terminology
     2.2. Modules
     2.3. Parameters
@@ -29,9 +26,7 @@ Table of Contents
     2.5. Operation
     2.6. Rules
     2.7. Pattern Matching
-
 3. Tutorial
-
     3.1. Dependencies
     3.2. Building
     3.3. Running
@@ -39,9 +34,7 @@ Table of Contents
     3.5. Common Errors
     3.6. Gotchas
     3.7. Known Issues
-
 4. Usage
-
     4.1. Help
     4.2. Sniffing and Logging
     4.3. Configuration
@@ -52,9 +45,7 @@ Table of Contents
     4.8. Logger Alternatives
     4.9. Shell
     4.10. Signals
-
 5. Features
-
     5.1. Active Response
     5.2. Advanced Logging
     5.3. AppId
@@ -79,19 +70,16 @@ Table of Contents
     5.22. Telnet
     5.23. Trace
     5.24. Wizard
-
 6. DAQ Configuration and Modules
-
     6.1. Building the DAQ Library and Its Bundled DAQ Modules
     6.2. Configuration
     6.3. Interaction With Multiple Packet Threads
     6.4. DAQ Modules Included With Snort 3
-
 7. Security
-
     7.1. Snort Process
     7.2. Configuration Files
     7.3. Control Channel
+    7.4. Crash Mitigator
 
 Snorty
 
@@ -1102,7 +1090,7 @@ Optional:
   * asciidoc from http://www.methods.co.nz/asciidoc/ to build the
     HTML manual
   * brotli from https://github.com/google/brotli.git for
-    decompression (>= 1.2.0 recommended)
+    decompression (>= 1.2.1 recommended)
   * cpputest from http://cpputest.github.io to run additional unit
     tests with make check
   * dblatex from http://dblatex.sourceforge.net to build the pdf
@@ -2299,7 +2287,7 @@ Fields supported for SSH:
   * version - major version
   * direction - direction of the connection (LAN/WAN outbound/
     inbound)
-  * client.version - the client’s version string
+  * client - the client’s version string
   * client.kex_alg - key exchange algorithms listed by client
   * client.host_key_alg - server host key algorithms listed by client
   * client.cipher_c2s_alg - symmetric encryption algorithms
@@ -2314,7 +2302,7 @@ Fields supported for SSH:
     (client-to-server direction) listed by client
   * client.compression_s2c_alg - compression algorithms
     (server-to-client direction) listed by client
-  * server.version - the server’s version string
+  * server - the server’s version string
   * server.kex_alg - key exchange algorithms listed by server
   * server.host_key_alg - server host key algorithms listed by server
   * server.cipher_c2s_alg - symmetric encryption algorithms
@@ -2490,14 +2478,13 @@ for error cases.
 |x     |               |history incomplete                          |
 +-------------------------------------------------------------------+
 
-Fields supported for file:
+Fields supported for files:
 
   * filename - filename from headers in network protocols
   * fuid - unique file identifier
   * source - a protocol associated with the file
-  * inspector - inspector associated with the file analysis
-  * mime_type - mime attachment type (or file type identified by file
-    magic)
+  * analyzers – assigned service inspectors
+  * mime_type - MIME type provided by file magic match
   * is_orig - if sender was originator of the file transfer
   * seen_bytes - number of bytes processed for analysis
   * total_bytes - total file size in bytes
@@ -4650,7 +4637,48 @@ disallowed_methods = "POST,RED"
 HTTP inspector will raise 119:287 for POST and RED, 119:31 for BLUE,
 and no alert 119:31 will be raised for RED.
 
-5.11.3.3. script_detection
+5.11.3.3. repeated_headers
+
+When this option is set, HTTP inspector will check request and
+response headers for repeated header fields from the configured list.
+Header fields that are not listed in repeated_headers are not checked
+by this option. A configured header that appears zero or one time
+does not raise an alert. For HTTP/1.x, HTTP inspector raises at most
+one 119:303 alert in each direction of a connection. For HTTP/2 and
+HTTP/3, alert suppression is scoped independently to each stream and
+direction.
+
+Configure a whitespace-separated list of standard or custom header
+names. Matching is case-insensitive, and duplicate names in the
+configuration are ignored. For example:
+
+repeated_headers = "connection content-length content-type cookie host transfer-encoding"
+
+HTTP inspector will raise 119:303 when any of those header fields
+appears more than once in a request or response and an alert has not
+already been raised for that connection or stream direction. The
+message detail reports the name of the first configured header found
+to repeat in the inspected header section. Independently of alert
+suppression, the repeated_hdr_violations peg count increments at most
+once for each request or response containing a violation. If
+repeated_headers is unset or empty, this check is not performed.
+Trailer fields are not checked by this option.
+
+For HTTP/1.x, partial header inspection is cumulative: newly received
+header fragments are combined with previously received data from the
+same header section, and the accumulated headers are inspected again.
+Repeated header fields can therefore be detected across fragments of
+the same HTTP message.
+
+For HTTP/2, this check accounts for multiple original Cookie fields
+merged into a single field by HPACK. This also applies when the
+original fields have empty values. A single Cookie field containing
+multiple cookie pairs is not repeated. The merged Cookie field
+appears after other decoded fields, so another configured header
+found to repeat earlier in that order takes precedence in the message
+detail.
+
+5.11.3.4. script_detection
 
 Script detection is a feature that enables Snort to more quickly
 detect and block response messages containing malicious JavaScript.
@@ -4662,7 +4690,7 @@ consumes somewhat more of the sensor’s resources.
 This feature is off by default. script_detection = true will activate
 it.
 
-5.11.3.4. partial_depth_body and partial_depth_header
+5.11.3.5. partial_depth_body and partial_depth_header
 
 Partial depth detection enables faster threat detection by
 immediately forwarding partial message data to the detection engine
@@ -4688,7 +4716,7 @@ This feature is turned off by default by setting partial_depth_body =
 0 and partial_depth_header = 0. To activate it, set the corresponding
 parameter to the desired value.
 
-5.11.3.5. gzip
+5.11.3.6. gzip
 
 http_inspect by default decompresses deflate and gzip message bodies
 before inspecting them. This feature can be turned off by unzip =
@@ -4697,7 +4725,7 @@ improvement but at a very high price. It is unlikely that any
 meaningful inspection of message bodies will be possible. Effectively
 HTTP processing would be limited to the headers.
 
-5.11.3.6. max_expansion_ratio
+5.11.3.7. max_expansion_ratio
 
 max_expansion_ratio limits the ratio of decompressed output to
 compressed input per single TCP segment that http_inspect will
@@ -4711,14 +4739,14 @@ The default value is 100, meaning decompressed output may be at most
 Set to -1 to allow unlimited expansion. When the ratio is exceeded,
 http_inspect stops decompressing HTTP request and response bodies.
 
-5.11.3.7. normalize_utf
+5.11.3.8. normalize_utf
 
 http_inspect will decode utf-8, utf-7, utf-16le, utf-16be, utf-32le,
 and utf-32be in response message bodies based on the Content-Type
 header. This feature is on by default: normalize_utf = false will
 deactivate it.
 
-5.11.3.8. decompress_pdf
+5.11.3.9. decompress_pdf
 
 decompress_pdf = true will enable decompression of compressed
 portions of PDF files encountered in a message body. http_inspect
@@ -4727,7 +4755,7 @@ locate PDF streams with a single /FlateDecode filter. The compressed
 content is decompressed and made available through the file data rule
 option.
 
-5.11.3.9. decompress_swf
+5.11.3.10. decompress_swf
 
 decompress_swf = true will enable decompression of compressed SWF
 (Adobe Flash content) files encountered in a message body. The
@@ -4737,13 +4765,13 @@ LZMA. The compressed content is decompressed and made available
 through the file data rule option. The compressed SWF file signature
 is converted to FWS to indicate an uncompressed file.
 
-5.11.3.10. decompress_zip
+5.11.3.11. decompress_zip
 
 decompress_zip = true will enable decompression of compressed zip
 archives encountered in a message body. The compressed content is
 decompressed and made available through the file_data rule option.
 
-5.11.3.11. decompress_vba
+5.11.3.12. decompress_vba
 
 decompress_vba = true will enable decompression of RLE (Run Length
 Encoding) compressed vba (Visual Basic for Applications) macro data
@@ -4753,14 +4781,41 @@ Linking and Embedding) file embedded with the files containing RLE
 compressed vba macro data. The decompressed vba macro data is then
 made available through the vba_data ips rule option.
 
-5.11.3.12. decompress_brotli
+5.11.3.13. decompress_brotli
 
 decompress_brotli = true will enable decompression of brotli
 compressed bodies in HTTP requests and responses. This format is
 vulnerable to decompression bombs which have a high compression ratio
 for repetitive data and can significantly slow down the system.
 
-5.11.3.13. max_mime_attach
+When decompress_brotli is false, brotli bodies are inspected without
+decompression and 119:297 is generated. The compressed_brotli_skipped
+peg counts these bodies. A body is counted when brotli is the last
+encoding in its Content-Encoding header. Nothing is counted when
+unzip is false.
+
+5.11.3.14. max_brotli_decompressors
+
+max_brotli_decompressors limits the number of brotli compressed
+bodies that can be decompressed at the same time. This bounds the
+memory used for brotli decompression. The default is 0, no limit.
+
+decompress_brotli = true is required for this option to have effect.
+
+When the limit is reached, new brotli bodies are inspected without
+decompression and 119:309 is generated. Bodies that are already being
+decompressed are not affected.
+
+All http_inspect instances and packet threads share one count of
+active brotli decompressors, and each instance checks that count
+against its own limit. When every instance has a limit, the highest
+one is the most decompressors that can be active at once. An instance
+with no limit can keep adding decompressors even after other
+instances have reached their limits. A body that does not get a
+decompressor is inspected without decompression, and is not
+decompressed later even if one becomes free.
+
+5.11.3.15. max_mime_attach
 
 HTTP request message bodies may be in MIME format. Each file
 attachment is separately incorporated in the file_data rule option.
@@ -4769,7 +4824,7 @@ may consume a lot of processing power. This parameter limits the
 number of files from one message that are inspected. The default
 value is 5.
 
-5.11.3.14. normalize_javascript
+5.11.3.16. normalize_javascript
 
 normalize_javascript = true will enable legacy normalizer of
 JavaScript within the HTTP response body. http_inspect looks for
@@ -4782,7 +4837,7 @@ http_inspect also replaces consecutive whitespaces with a single
 space and normalizes the plus by concatenating the strings. Such
 normalizations refer to basic JavaScript normalization.
 
-5.11.3.15. xff_headers
+5.11.3.17. xff_headers
 
 This configuration supports defining custom x-forwarded-for type
 headers. In a multi-vendor world, it is quite possible that the
@@ -4797,7 +4852,7 @@ they are defined, e.g "x-forwarded-for" will be preferred than
 "true-client-ip" if both headers are present in the stream. The
 header names should be delimited by a space.
 
-5.11.3.16. maximum_host_length
+5.11.3.18. maximum_host_length
 
 Setting maximum_host_length causes http_inspect to generate 119:25 if
 the Host header value including optional white space exceeds the
@@ -4805,7 +4860,7 @@ specified length. In the abnormal case of multiple Host headers, the
 total length of the combined values is used. The default value is -1,
 meaning do not perform this check.
 
-5.11.3.17. maximum_chunk_length
+5.11.3.19. maximum_chunk_length
 
 http_inspect strictly limits individual chunks within a chunked
 message body to be less than four gigabytes.
@@ -4813,17 +4868,17 @@ message body to be less than four gigabytes.
 A lower limit may be configured by setting maximum_chunk_length. Any
 chunk longer than maximum chunk length will generate a 119:16 alert.
 
-5.11.3.18. maximum_header_length
+5.11.3.20. maximum_header_length
 
 http_inspect generates 119:19 when the length of a header exceeds
 maximum_header_length = N {0 : 65535} (default 4096).
 
-5.11.3.19. maximum_headers
+5.11.3.21. maximum_headers
 
 http_inspect generates 119:20 when the number of headers exceeds
 maximum_headers = N {0 : 65535} (default 200).
 
-5.11.3.20. maximum_pipelined_requests
+5.11.3.22. maximum_pipelined_requests
 
 http_inspect generates 119:34 when the number of pipelined requests
 exceeds maximum_pipelined_requests = N {0 : 99} (default 99). This
@@ -4833,14 +4888,14 @@ the case of an alternating sequence of requests and responses. It
 will trigger the alert once the client issue a request before getting
 the response to a previous request.
 
-5.11.3.21. max_request_size
+5.11.3.23. max_request_size
 
 http_inspect generates 119:298 when the size of a client request (the
 request line plus headers, before any body) exceeds max_request_size
 = N {-1 : 65536} (default 0). A value of 0 disables the check; -1
 means no limit.
 
-5.11.3.22. max_request_line_length
+5.11.3.24. max_request_line_length
 
 http_inspect generates 119:299 when the length of the request line
 alone (not counting terminating CR/LF sequence) exceeds
@@ -4852,7 +4907,39 @@ echoes the full synthesized HTTP/1-style request line, including its
 trailing " HTTP/2.0" version suffix, so the string shown there is
 longer than the reported length.
 
-5.11.3.23. allowed_content_type
+5.11.3.25. max_request_body_size
+
+http_inspect generates 119:307 when the body of a client request
+exceeds max_request_body_size = N {-1 : 10485760} (default 0). A
+value of 0 disables the check; -1 means no limit. Body octets are
+counted after chunked framing is removed and after http_inspect
+undoes the Content-Encoding it is set to decompress: gzip and deflate
+when unzip is on, brotli when decompress_brotli is on. Octets it does
+not decompress, such as a brotli body with decompress_brotli off, an
+unsupported encoding or a body whose decompression stopped, are
+counted as received. Decompressing files inside the body
+(decompress_pdf, decompress_swf, decompress_zip, decompress_vba) does
+not change the count. Only the octets http_inspect reads are counted.
+It stops reading the body early, for example once request_depth is
+reached and neither file processing nor body publishing needs more of
+it. A body other than multipart/form-data is inspected as soon as the
+data that takes it over the limit is seen, so 119:307 is generated
+then rather than at the end of the section. A multipart/form-data
+body waits for its section, unless partial_depth_body is -1. The
+alert’s Message Detail field reports the octets counted up to the end
+of the data inspected when the limit was crossed. That can exceed the
+limit by up to one section and is not necessarily the full size of
+the body. In a multipart/form-data body, the contents of a form-data
+part with a non-empty filename are not counted. Part headers,
+boundaries and form fields are. A file part’s octets are left out as
+they arrive and are never counted again, even if the body ends before
+the part’s closing boundary or the data after it is malformed. If a
+section ends in the middle of the boundary that ends a file part, the
+boundary octets seen so far are treated as file contents until the
+rest of the boundary arrives. Only then are they counted, so if they
+are what crosses the limit, 119:307 is generated one section later.
+
+5.11.3.26. allowed_content_type
 
 http_inspect generates 119:306 when the media type in a client
 request’s Content-Type header is not in allowed_content_type. Entries
@@ -4891,7 +4978,7 @@ Anything past an obs-fold is redacted from the Message Detail, since
 the folded line can be any other header. On a partially inspected
 header block the check waits for the complete block.
 
-5.11.3.24. Validate Request Line Format
+5.11.3.27. Validate Request Line Format
 
 http_inspect generates 119:300 when the request line does not conform
 to the expected grammar:
@@ -4922,7 +5009,7 @@ during normal request-line parsing. The alert’s Message Detail field
 names the specific reason and, when available, echoes the request
 line that triggered it.
 
-5.11.3.25. URI processing
+5.11.3.28. URI processing
 
 Normalization and inspection of the URI in the HTTP request message
 is a key aspect of what http_inspect does. The best way to normalize
@@ -5017,6 +5104,65 @@ allow directories to be separated by backslashes:
 
 backslash_to_slash is turned on by default. It replaces all the
 backslashes with slashes during normalization.
+
+5.11.3.29. denied_metacharacters
+
+The denied_metacharacters option checks HTTP request parameter values
+for configured bytes and generates alert 119:308 when a match is
+found. The option uses the same byte-list syntax as bad_characters.
+For example:
+
+denied_metacharacters = "0x00 0x0a 0x0d 0x5c"
+
+The configured denied-byte list applies to query values and
+URL-encoded request-body values, not parameter names or response
+data. Query values are checked regardless of Content-Type.
+Request-body values are checked only when the existing Content-Type
+classifier recognizes application/x-www-form-urlencoded, including
+case and media-type parameters. Missing, unrecognized, text, JSON,
+and multipart Content-Type values are not treated as URL-encoded
+forms. Raw ampersands separate parameters and the first raw equals
+sign separates a name from its value before decoding occurs.
+
+Names and values follow the configured URI component normalization
+behavior, including percent-u, UTF-8, IIS Unicode, and IIS double
+decoding. Raw plus is not converted to space by this component
+normalization path. Malformed percent escapes are retained according
+to that same normalization behavior and do not consume a following
+raw parameter delimiter.
+
+The end of each supplied inspection buffer acts as the end of its
+last available value. This includes partial, depth-limited, and
+truncated views. A later body section can start in the middle of a
+name or value. Its leading fragment is bounded by the first raw
+ampersand or the buffer end. If that fragment contains a raw equals,
+bytes after its first equals are checked as an available value.
+Otherwise the fragment is skipped. Fields after the first ampersand
+are parsed normally.
+
+Names, values, and percent escapes are not reconstructed across
+ordinary section boundaries. Consequently, bytes before the selected
+equals and encodings split across sections can be missed. Checking a
+leading fragment is best-effort coverage and does not imply that
+http_inspect reconstructed the parameter or interpreted it
+identically to the server.
+
+The event detail reports the first denied byte and its normalized
+field name as Metacharacter Used: %XX name: NAME. If a match comes
+from a later section’s leading fragment, the original name is
+unavailable and detail uses name: <unknown_name>. This is distinct
+from a known empty name, which is shown without content after name:.
+Known names use regular HTTP detail escaping and are limited to 100
+normalized bytes before escaping.
+
+The option is empty and disabled by default. When empty, http_inspect
+does not traverse or decode parameters for this feature. Query
+checking is independent of request_depth, but request-body checking
+is limited by request_depth. Partial body inspection reinspects the
+cumulative view from the start of the current section. The retained
+first hit stops later feature scans for that request, while ordinary
+HTTP event suppression can independently suppress events on the same
+flow.
 
 5.11.4. CONNECT processing
 
@@ -5912,6 +6058,29 @@ For example:
 
 var a = console.log
 a("hello") // will be substituted to 'console.log("hello")'
+
+An initializer may hold the value behind a logical, coalescing or
+conditional operator, since those keep one operand value unconverted.
+The operands are not evaluated, and optional chaining is read as a
+conditional: the first operand from the list is stored, and an
+identifier that is not in the list can hide it.
+
+For example:
+
+var a = console.log || 0     // a is substituted with 'console.log'
+var b = 0 || console.log     // so is b
+var c = 1 ? console.log : 0  // so is c
+var d = console.log ? 0 : 1  // so is d, though it holds 0
+var e = console.log?.x       // so is e, though it holds console.log.x
+var f = x || console.log     // f is not substituted
+var g = x ? console.log : 0  // nor is g
+
+Operators that convert their operands, such as the bitwise and
+arithmetic ones, produce a new value, so no alias is stored for them.
+Only operators at the top level of the initializer count, not those
+inside a bracket it opens, and a destructuring pattern in a
+declaration, described below, still takes only a value that stands
+alone.
 
 A binding introduced by a destructuring pattern, or by a default
 initializer, is tracked the same way as a simple assignment.
@@ -8677,4 +8846,23 @@ Future security enhancements under consideration:
 
   * TLS/SSL encryption
   * Client certificate authentication
+
+
+7.4. Crash Mitigator
+
+--------------
+
+The experimental crash mitigator (--enable-mitigator) can be
+configured to execute an external script on each mitigated signal via
+the mitigator.exec option. The script is invoked by a child process
+that inherits the parent’s privileges at fork time. If Snort has not
+dropped privileges (no -u/-g options), the script runs with the same
+elevated privileges as the Snort process.
+
+Warning
+
+Ensure the configured script path and its contents are trusted and
+protected with appropriate file permissions (e.g. owned by root, mode
+755). A compromised script would execute with Snort’s privileges on
+every mitigated signal.
 

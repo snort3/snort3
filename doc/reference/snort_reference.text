@@ -8,7 +8,7 @@ Snort 3 Reference Manual
 The Snort Team
 
 Revision History
-Revision 3.13.3.0 2026-11-05 12:15:15 EST TST
+Revision 3.13.3.0 2026-12-01 21:40:47 UTC TST
 
 ---------------------------------------------------------------------
 
@@ -16,7 +16,6 @@ Table of Contents
 
 1. Help
 2. Basic Modules
-
     2.1. active
     2.2. alerts
     2.3. attribute_table
@@ -53,9 +52,7 @@ Table of Contents
     2.34. snort
     2.35. suppress
     2.36. trace
-
 3. Codec Modules
-
     3.1. arp
     3.2. auth
     3.3. ciscometadata
@@ -84,16 +81,12 @@ Table of Contents
     3.26. udp
     3.27. vlan
     3.28. wlan
-
 4. Connector Modules
-
     4.1. file_connector
     4.2. std_connector
     4.3. tcp_connector
     4.4. unixdomain_connector
-
 5. Inspector Modules
-
     5.1. appid
     5.2. appid_listener
     5.3. arp_spoof
@@ -153,9 +146,7 @@ Table of Contents
     5.57. telnet
     5.58. tlv_pdu
     5.59. wizard
-
 6. IPS Action Modules
-
     6.1. alert
     6.2. block
     6.3. drop
@@ -165,9 +156,7 @@ Table of Contents
     6.7. react
     6.8. reject
     6.9. rewrite
-
 7. IPS Option Modules
-
     7.1. ack
     7.2. appids
     7.3. base64_decode
@@ -311,11 +300,9 @@ Table of Contents
     7.141. vba_data
     7.142. window
     7.143. wscale
-
 8. Search Engine Modules
 9. SO Rule Modules
 10. Logger Modules
-
     10.1. alert_csv
     10.2. alert_ex
     10.3. alert_fast
@@ -328,9 +315,7 @@ Table of Contents
     10.10. log_hext
     10.11. log_pcap
     10.12. unified2
-
 11. Appendix
-
     11.1. Build Options
     11.2. Environment Variables
     11.3. Command Line Options
@@ -1118,6 +1103,8 @@ Configuration:
     (max_time exceeded)
   * int latency.rule.max_time = 500: set timeout for rule evaluation
     (usec) { 0:max53 }
+  * bool latency.rule.abort_retry = true: abort content re-anchoring
+    when max_time is exceeded
   * bool latency.rule.suspend = false: temporarily suspend expensive
     rules
   * int latency.rule.suspend_threshold = 5: set threshold for number
@@ -1131,6 +1118,7 @@ Rules:
   * 134:1 (latency) rule tree suspended due to latency
   * 134:2 (latency) rule tree re-enabled after suspend timeout
   * 134:3 (latency) packet fastpathed due to latency
+  * 134:4 (latency) rule evaluation aborted due to latency
 
 Peg counts:
 
@@ -1140,6 +1128,7 @@ Peg counts:
   * latency.packet_timeouts: packets that timed out (sum)
   * latency.total_rule_evals: total rule evals monitored (sum)
   * latency.rule_eval_timeouts: rule evals that timed out (sum)
+  * latency.rule_eval_aborts: rule evals aborted mid-evaluation (sum)
   * latency.rule_tree_enables: rule tree re-enables (sum)
 
 
@@ -1303,7 +1292,7 @@ Configuration:
   * bool output.verbose = false: be verbose (same as -v)
   * bool output.obfuscate = false: obfuscate the logged IP addresses
     (same as -O)
-  * bool output.log_buffered = false: enable buffered logging for all
+  * bool output.log_buffered = true: enable buffered logging for all
     output
   * bool output.wide_hex_dump = false: output 20 bytes per lines
     instead of 16 when dumping buffers
@@ -2053,6 +2042,8 @@ Configuration:
   * int trace.modules.snort.all: enable all trace options { 0:255 }
   * int trace.modules.snort.inspector_manager: enable inspector
     manager trace logging { 0:255 }
+  * int trace.modules.snort.timeline: enable inspection, IPS policy,
+    and detection timeline logging { 0:255 }
   * int trace.modules.stream.all: enable all trace options { 0:255 }
   * int trace.modules.stream.flow_mem: enable per-flow memory trace
     logging { 0:255 }
@@ -3116,7 +3107,8 @@ Instance Type: multiton
 
 Configuration:
 
-  * string cip.embedded_cip_path: check embedded CIP path, format: '<class_id> <service_id>'
+  * list_count cip.embedded_cip_path: check embedded CIP path,
+    format: <class_id> <service_id> { 2 }
   * int cip.unconnected_timeout = 300: unconnected timeout in seconds
     { 0:360 }
   * int cip.max_cip_connections = 100: max cip connections { 1:10000
@@ -3914,7 +3906,7 @@ Configuration:
   * enum extractor.default_filter = pick: default action for protocol
     with no filter provided { pick | skip }
   * enum extractor.protocols[].service: service to extract from { 
-    http | ssh | ftp | ssl | conn | dns | quic | file | weird | 
+    http | ssh | ftp | ssl | conn | dns | quic | files | weird | 
     notice }
   * int extractor.protocols[].tenant_id = 0: tenant_id of target
     tenant { 0:max32 }
@@ -4193,6 +4185,8 @@ Rules:
     channel
   * 125:10 (ftp_server) FTP session aborted as server response
     invalid
+  * 125:11 (ftp_server) FTP non-stream transmission mode; data
+    channel content not inspected
 
 Peg counts:
 
@@ -4347,6 +4341,8 @@ Rules:
     settings_max_frame_size
   * 121:45 (http2_inspect) excessive RST_STREAM frames indicating
     possible rapid reset attack
+  * 121:46 (http2_inspect) HTTP/2 incomplete header block prevents
+    start-line reconstruction
 
 Peg counts:
 
@@ -4426,6 +4422,8 @@ Configuration:
     data { 1:65535 }
   * bit_list http_inspect.bad_characters: alert when any of specified
     bytes are present in URI after percent decoding { 255 }
+  * bit_list http_inspect.denied_metacharacters: alert when any of
+    specified bytes are present in HTTP parameter values { 255 }
   * string http_inspect.ignore_unreserved: do not alert when the
     specified unreserved characters are percent-encoded in a
     URI.Unreserved characters are 0-9, a-z, A-Z, period, underscore,
@@ -4465,10 +4463,19 @@ Configuration:
   * int http_inspect.max_expansion_ratio = 100: maximum allowed
     output/input ratio per single decompress (-1 no limit) { -1:65535
     }
+  * string http_inspect.repeated_headers: specifies HTTP header
+    fields that must not be repeated within a request or response
+  * bool http_inspect.decompress_brotli = false: enable brotli
+    decompression
+  * int http_inspect.max_brotli_decompressors = 0: maximum number of
+    brotli decompressors active at the same time (0 is unlimited) {
+    0:max32 }
   * int http_inspect.max_request_size = 0: maximum size of a http
     request (0 disabled, -1 no limit) { -1:65536 }
   * int http_inspect.max_request_line_length = 0: maximum length of a
     http request line (0 disabled, -1 no limit) { -1:49152 }
+  * int http_inspect.max_request_body_size = 0: maximum size of an
+    HTTP request body (0 disabled, -1 no limit) { -1:10485760 }
   * string http_inspect.allowed_content_type: list of allowed
     Content-Type media types, * matches one or more token characters
 
@@ -4677,9 +4684,14 @@ Rules:
   * 119:301 (http_inspect) invalid Content-Length or
     Transfer-Encoding header
   * 119:302 (http_inspect) maximum header value length exceeded
+  * 119:303 (http_inspect) disallowed repeated header present
   * 119:304 (http_inspect) unsafe character present in HTTP header
   * 119:305 (http_inspect) malformed HTTP header present
   * 119:306 (http_inspect) Content-Type not allowed
+  * 119:307 (http_inspect) maximum request body size exceeded
+  * 119:308 (http_inspect) denied metacharacters present
+  * 119:309 (http_inspect) maximum allowed number of brotli
+    decompressors reached
 
 Peg counts:
 
@@ -4761,6 +4773,8 @@ Peg counts:
     maximum publish depth was exceeded (sum)
   * http_inspect.header_count_exceeded: total number of HTTP messages
     with header count exceeding the configured maximum (sum)
+  * http_inspect.repeated_hdr_violations: total number of repeated
+    header violations (sum)
   * http_inspect.unsafe_header_char: total number of HTTP request/
     response header blocks flagged for unsafe characters (sum)
   * http_inspect.malformed_headers: total number of HTTP messages
@@ -4778,6 +4792,18 @@ Peg counts:
   * http_inspect.max_header_value_exceeded: total number of HTTP
     messages with a header value exceeding the configured maximum
     length (sum)
+  * http_inspect.denied_metacharacters: total number of HTTP requests
+    flagged for denied metacharacters (sum)
+  * http_inspect.invalid_cl_or_te: total number of HTTP messages with
+    an invalid Content-Length or Transfer-Encoding header (sum)
+  * http_inspect.inspection_outcomes: HTTP inspection outcome
+    notifications published (sum)
+  * http_inspect.max_request_body_exceeded: total number of requests
+    exceeding the configured maximum request body size (sum)
+  * http_inspect.brotli_decompressor_limit: brotli HTTP bodies over
+    decompressor limit (sum)
+  * http_inspect.compressed_brotli_skipped: brotli HTTP bodies
+    skipped with brotli decompression disabled (sum)
 
 
 5.27. iec104
@@ -5735,6 +5761,8 @@ Configuration:
     discovery events into logger
   * bool rna.log_when_idle = false: enable host update logging when
     snort is idle
+  * bool rna.deviceinfo_mac_prefix = true: enable or disable MAC OUI
+    prefix to vendor lookup in device FP matching
   * string rna.dump_file: file name to dump RNA mac cache on
     shutdown; won’t dump by default
   * int rna.tcp_fingerprints[].fpid = 0: fingerprint id { 0:max32 }
@@ -5963,6 +5991,17 @@ Configuration:
     prefix
   * string rna.deviceinfo_fingerprints[].cpe_postfix: deviceinfo cpe
     postfix
+  * enum rna.deviceinfo_table[].type = oui_vendor: deviceinfo
+    auxiliary mapping table batch type; all entries share this type {
+    oui_vendor }
+  * string rna.deviceinfo_table[].entries[].vendor: canonical
+    manufacturer string injected as the manufacturer KV at MAC-tier
+    match time
+  * string rna.deviceinfo_table[].entries[].aliases[].alias: an
+    alternate manufacturer string used by FP rows sharing this OUI
+    block
+  * string rna.deviceinfo_table[].entries[].oui_list[].oui: 6 hex
+    character MAC OUI prefix, e.g. 000D4B
 
 Commands:
 
@@ -5996,6 +6035,10 @@ Peg counts:
   * rna.smb: count of new SMB events received (sum)
   * rna.netflow_record: count of netflow record events received (sum)
   * rna.deviceinfo: count of deviceinfo events received (sum)
+  * rna.mac_vendor_match: count of deviceinfo events with a MAC
+    vendor match (sum)
+  * rna.mac_vendor_mismatch: count of deviceinfo events with a MAC
+    vendor mismatch (sum)
   * rna.total_events_in_interval: count of RNA events generated (sum)
   * rna.total_packets_in_interval: count of packets processed (sum)
   * rna.total_bytes_in_interval: count of bytes processed (sum)
@@ -10733,7 +10776,8 @@ libraries see the Getting Started section of the manual.
   * interval cip_class.~range: match CIP class { 0:65535 }
   * interval cip_conn_path_class.~range: match CIP Connection Path
     Class { 0:65535 }
-  * string cip.embedded_cip_path = false: check embedded CIP path
+  * list_count cip.embedded_cip_path: check embedded CIP path,
+    format: <class_id> <service_id> { 2 }
   * interval cip_instance.~range: match CIP instance { 0:4294967295 }
   * int cip.max_cip_connections = 100: max cip connections { 1:10000
     }
@@ -10946,7 +10990,7 @@ libraries see the Getting Started section of the manual.
   * int extractor.protocols[].sampling_threshold = 25: occurrences to
     log before sampling { 0:max32 }
   * enum extractor.protocols[].service: service to extract from { 
-    http | ssh | ftp | ssl | conn | dns | quic | file | weird | 
+    http | ssh | ftp | ssl | conn | dns | quic | files | weird | 
     notice }
   * int extractor.protocols[].tenant_id = 0: tenant_id of target
     tenant { 0:max32 }
@@ -11193,6 +11237,8 @@ libraries see the Getting Started section of the manual.
     when normalizing URIs
   * bit_list http_inspect.bad_characters: alert when any of specified
     bytes are present in URI after percent decoding { 255 }
+  * bool http_inspect.decompress_brotli = false: enable brotli
+    decompression
   * bool http_inspect.decompress_pdf = false: decompress pdf files in
     response bodies
   * bool http_inspect.decompress_swf = false: decompress swf files in
@@ -11201,6 +11247,8 @@ libraries see the Getting Started section of the manual.
     Visual Basic for Applications macro files in response bodies
   * bool http_inspect.decompress_zip = false: decompress zip files in
     response bodies
+  * bit_list http_inspect.denied_metacharacters: alert when any of
+    specified bytes are present in HTTP parameter values { 255 }
   * string http_inspect.disallowed_methods: list of disallowed
     methods
   * string http_inspect.ignore_unreserved: do not alert when the
@@ -11215,6 +11263,9 @@ libraries see the Getting Started section of the manual.
     mapping to normalize characters
   * string http_inspect.iis_unicode_map_file: file containing code
     points for IIS unicode. { (optional) }
+  * int http_inspect.max_brotli_decompressors = 0: maximum number of
+    brotli decompressors active at the same time (0 is unlimited) {
+    0:max32 }
   * int http_inspect.max_expansion_ratio = 100: maximum allowed
     output/input ratio per single decompress (-1 no limit) { -1:65535
     }
@@ -11237,6 +11288,8 @@ libraries see the Getting Started section of the manual.
   * int http_inspect.max_mime_attach = 5: maximum number of mime
     attachments that will be inspected in a section of a request
     message { 1:65535 }
+  * int http_inspect.max_request_body_size = 0: maximum size of an
+    HTTP request body (0 disabled, -1 no limit) { -1:10485760 }
   * int http_inspect.max_request_line_length = 0: maximum length of a
     http request line (0 disabled, -1 no limit) { -1:49152 }
   * int http_inspect.max_request_size = 0: maximum size of a http
@@ -11255,6 +11308,8 @@ libraries see the Getting Started section of the manual.
     encodings
   * bool http_inspect.plus_to_space = true: replace + with <sp> when
     normalizing URIs
+  * string http_inspect.repeated_headers: specifies HTTP header
+    fields that must not be repeated within a request or response
   * bool http_inspect.request_body_app_detection = true: make HTTP
     request message bodies available for application detection
     (AppId) and other inspectors
@@ -11518,6 +11573,8 @@ libraries see the Getting Started section of the manual.
     (max_time exceeded)
   * int latency.packet.max_time = 500: set timeout for packet latency
     thresholding (usec) { 0:max53 }
+  * bool latency.rule.abort_retry = true: abort content re-anchoring
+    when max_time is exceeded
   * int latency.rule.max_suspend_time = 30000: set max time for
     suspending a rule (ms, 0 means permanently disable rule) {
     0:max32 }
@@ -11667,7 +11724,7 @@ libraries see the Getting Started section of the manual.
     starting at link layer (same as -X)
   * int output.event_trace.max_data = 0: maximum amount of packet
     data to capture { 0:65535 }
-  * bool output.log_buffered = false: enable buffered logging for all
+  * bool output.log_buffered = true: enable buffered logging for all
     output
   * string output.logdir = .: where to put log files (same as -l)
   * bool output.obfuscate = false: obfuscate the logged IP addresses
@@ -12022,6 +12079,19 @@ libraries see the Getting Started section of the manual.
     version value
   * string rna.deviceinfo_fingerprints[].ws = X: fingerprint window
     size
+  * bool rna.deviceinfo_mac_prefix = true: enable or disable MAC OUI
+    prefix to vendor lookup in device FP matching
+  * string rna.deviceinfo_table[].entries[].aliases[].alias: an
+    alternate manufacturer string used by FP rows sharing this OUI
+    block
+  * string rna.deviceinfo_table[].entries[].oui_list[].oui: 6 hex
+    character MAC OUI prefix, e.g. 000D4B
+  * string rna.deviceinfo_table[].entries[].vendor: canonical
+    manufacturer string injected as the manufacturer KV at MAC-tier
+    match time
+  * enum rna.deviceinfo_table[].type = oui_vendor: deviceinfo
+    auxiliary mapping table batch type; all entries share this type {
+    oui_vendor }
   * string rna.dump_file: file name to dump RNA mac cache on
     shutdown; won’t dump by default
   * bool rna.enable_logger = true: enable or disable writing
@@ -12493,9 +12563,9 @@ libraries see the Getting Started section of the manual.
   * string snort_ml_engine.http_param_model: path to model file(s)
   * real snort_ml.http_param_threshold = 0.95: alert threshold for
     http_param_model { 0:1 }
-  * implied snort.-M: log messages to syslog (not alerts)
   * int snort_ml.uri_depth = -1: number of input HTTP URI bytes to
     scan (-1 unlimited) { -1:max31 }
+  * implied snort.-M: log messages to syslog (not alerts)
   * int snort.-m: <umask> set the process file mode creation mask {
     0x000:0x1FF }
   * int snort.-n: <count> stop after count packets { 0:max53 }
@@ -12850,6 +12920,8 @@ libraries see the Getting Started section of the manual.
   * int trace.modules.snort.all: enable all trace options { 0:255 }
   * int trace.modules.snort.inspector_manager: enable inspector
     manager trace logging { 0:255 }
+  * int trace.modules.snort.timeline: enable inspection, IPS policy,
+    and detection timeline logging { 0:255 }
   * int trace.modules.stream.all: enable all trace options { 0:255 }
   * int trace.modules.stream_file.all: enable all trace options {
     0:255 }
@@ -13630,9 +13702,13 @@ libraries see the Getting Started section of the manual.
     dynamic table (max)
   * http2_inspect.total_bytes: total HTTP/2 data bytes inspected
     (sum)
+  * http_inspect.brotli_decompressor_limit: brotli HTTP bodies over
+    decompressor limit (sum)
   * http_inspect.chunked: chunked message bodies (sum)
   * http_inspect.compressed_brotli_failed: total number of HTTP
     bodies with failed Brotli decompression (sum)
+  * http_inspect.compressed_brotli_skipped: brotli HTTP bodies
+    skipped with brotli decompression disabled (sum)
   * http_inspect.compressed_brotli: total number of HTTP bodies
     compressed with Brotli (sum)
   * http_inspect.compressed_deflate_failed: total number of HTTP
@@ -13655,6 +13731,8 @@ libraries see the Getting Started section of the manual.
   * http_inspect.content_type_not_allowed: total number of requests
     with a disallowed Content-Type (sum)
   * http_inspect.delete_requests: DELETE requests inspected (sum)
+  * http_inspect.denied_metacharacters: total number of HTTP requests
+    flagged for denied metacharacters (sum)
   * http_inspect.disallowed_method: total number of requests using a
     disallowed HTTP method (sum)
   * http_inspect.excess_parameters: repeat parameters exceeding max
@@ -13666,7 +13744,11 @@ libraries see the Getting Started section of the manual.
   * http_inspect.head_requests: HEAD requests inspected (sum)
   * http_inspect.incorrect_deflate_header: total number of HTTP
     bodies compressed with Deflate that had incorrect header (sum)
+  * http_inspect.inspection_outcomes: HTTP inspection outcome
+    notifications published (sum)
   * http_inspect.inspections: total message sections inspected (sum)
+  * http_inspect.invalid_cl_or_te: total number of HTTP messages with
+    an invalid Content-Length or Transfer-Encoding header (sum)
   * http_inspect.js_external_scripts: total number of external
     JavaScripts processed (sum)
   * http_inspect.js_inline_scripts: total number of inline
@@ -13682,6 +13764,8 @@ libraries see the Getting Started section of the manual.
     length (sum)
   * http_inspect.max_publish_depth_hits: total number of times the
     maximum publish depth was exceeded (sum)
+  * http_inspect.max_request_body_exceeded: total number of requests
+    exceeding the configured maximum request body size (sum)
   * http_inspect.max_request_line_exceeded: total number of requests
     exceeding the configured maximum request line length (sum)
   * http_inspect.max_request_size_exceeded: total number of requests
@@ -13702,6 +13786,8 @@ libraries see the Getting Started section of the manual.
   * http_inspect.put_requests: PUT requests inspected (sum)
   * http_inspect.reassembles: TCP segments combined into HTTP
     messages (sum)
+  * http_inspect.repeated_hdr_violations: total number of repeated
+    header violations (sum)
   * http_inspect.request_bodies: POST, PUT, and other requests with
     message bodies (sum)
   * http_inspect.request_line_not_valid: total number of requests
@@ -13788,6 +13874,7 @@ libraries see the Getting Started section of the manual.
     (sum)
   * latency.max_usecs: maximum usecs elapsed (max)
   * latency.packet_timeouts: packets that timed out (sum)
+  * latency.rule_eval_aborts: rule evals aborted mid-evaluation (sum)
   * latency.rule_eval_timeouts: rule evals that timed out (sum)
   * latency.rule_tree_enables: rule tree re-enables (sum)
   * latency.total_packets: total packets monitored (sum)
@@ -14101,6 +14188,10 @@ libraries see the Getting Started section of the manual.
   * rna.icmp_new: count of new ICMP flows received (sum)
   * rna.ip_bidirectional: count of bidirectional IP received (sum)
   * rna.ip_new: count of new IP flows received (sum)
+  * rna.mac_vendor_match: count of deviceinfo events with a MAC
+    vendor match (sum)
+  * rna.mac_vendor_mismatch: count of deviceinfo events with a MAC
+    vendor mismatch (sum)
   * rna.netflow_record: count of netflow record events received (sum)
   * rna.other_packets: count of packets received without session
     tracking (sum)
@@ -16264,6 +16355,11 @@ The length of a single header field value exceeds the configured
 maximum_header_value_length. Cookie and Set-Cookie header values are
 not checked.
 
+119:303 (http_inspect) disallowed repeated header present
+
+A message contains multiple instances of a header field whose name is
+listed in repeated_headers.
+
 119:304 (http_inspect) unsafe character present in HTTP header
 
 An HTTP request or response header contains a name byte outside the
@@ -16283,6 +16379,23 @@ ignored for this comparison. A comma-separated list and quoting that
 never closes are violations, and each line of a repeated header is
 checked on its own. A request that carries content must name a media
 type.
+
+119:307 (http_inspect) maximum request body size exceeded
+
+The body of a client request is larger than the configured
+max_request_body_size. The body is measured after chunked framing is
+removed and after the Content-Encoding decompression http_inspect is
+set to do (gzip and deflate with unzip, brotli with
+decompress_brotli); octets that are not decompressed are counted as
+received. In a multipart/form-data body, the contents of a form-data
+part with a non-empty filename are not counted.
+
+119:309 (http_inspect) maximum allowed number of brotli decompressors
+reached
+
+A Brotli-compressed HTTP body was not decompressed because the
+configured maximum number of active Brotli decompressors had been
+reached.
 
 121:1 (http2_inspect) invalid flag set on HTTP/2 frame
 
@@ -16372,7 +16485,9 @@ HTTP/2 pseudo-header in trailers
 Invalid HTTP/2 pseudo header. For response only :status is valid. For
 request only :authority, :method, :path and :scheme are valid. Any
 other pseudo-header or seeing one of these more than once will
-trigger the alert.
+trigger the alert. A pseudo-header value that is copied into the
+generated request or status line and contains CR or LF also triggers
+the alert.
 
 121:20 (http2_inspect) HTTP/2 trailers without END_STREAM bit
 

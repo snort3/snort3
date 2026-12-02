@@ -8,22 +8,19 @@ Snort 3 Upgrade Manual
 The Snort Team
 
 Revision History
-Revision 3.13.3.0 2026-11-05 12:15:58 EST TST
+Revision 3.13.3.0 2026-12-01 17:20:14 EST TST
 
 ---------------------------------------------------------------------
 
 Table of Contents
 
 1. Overview
-
     1.1. Efficacy
     1.2. Performance
     1.3. Scalability
     1.4. Usability
     1.5. Extensibility
-
 2. Snort 3 vs Snort 2
-
     2.1. Features New to Snort 3
     2.2. Features Improved over Snort 2
     2.3. Build Options
@@ -33,13 +30,10 @@ Table of Contents
     2.7. Output
     2.8. Sensitive Data
     2.9. Features Not Yet Supported by Snort 3
-
 3. Snort2Lua
-
     3.1. Snort2Lua Command Line
     3.2. Known Problems
     3.3. Usage
-
 4. Configuration Changes
 
 
