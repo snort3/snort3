@@ -38,18 +38,22 @@ class SO_PUBLIC FileMPEvent : public snort::DataEvent
 {
 public:
 
+    // on-wire size of the fixed header serialize() writes ahead of file_ctx
+    static constexpr size_t fixed_header_len =
+        sizeof(int64_t) + sizeof(FileHashKey::sip) + sizeof(FileHashKey::sgroup)
+        + sizeof(FileHashKey::dip) + sizeof(FileHashKey::dgroup)
+        + sizeof(FileHashKey::file_id) + sizeof(FileHashKey::asid)
+        + sizeof(FileHashKey::padding);
+
     FileMPEvent(const FileHashKey& key, int64_t tm, FileInfo& file) : timeout(tm), hashkey(key), file_ctx(file)
     { 
-        const size_t fixed_len = sizeof(timeout) + sizeof(hashkey.sip) + sizeof(hashkey.sgroup)
-            + sizeof(hashkey.dip) + sizeof(hashkey.dgroup)
-            + sizeof(hashkey.file_id) + sizeof(hashkey.asid) + sizeof(hashkey.padding);
         const size_t file_size = file_ctx.get_serialized_size();
         const size_t max_len = std::numeric_limits<uint16_t>::max();
 
-        if (file_size > max_len - fixed_len)
+        if (file_size > max_len - fixed_header_len)
             len = 0;
         else
-            len = static_cast<uint16_t>(fixed_len + file_size);
+            len = static_cast<uint16_t>(fixed_header_len + file_size);
     }
 
     FileMPEvent() : hashkey()
@@ -81,6 +85,14 @@ public:
 
     void deserialize(const char* buffer, uint16_t data_len)
     {
+        // data_len is peer-supplied (MP sync), so the fixed header has to be
+        // on the wire before any of it is copied out
+        if (data_len < fixed_header_len)
+        {
+            len = 0;
+            return;
+        }
+
         uint16_t offset = 0;
         memcpy(&timeout, buffer, sizeof(timeout));
         offset += sizeof(timeout);

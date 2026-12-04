@@ -254,31 +254,34 @@ void FileInfo::serialize(char* buffer, uint16_t buffer_len)
 void FileInfo::deserialize(const char* buffer, uint16_t buffer_len)
 {
     uint16_t offset = 0;
-    auto read_bool = [&](bool& val) {
-        if (offset + sizeof(val) > buffer_len)
+
+    // Buffer is peer-supplied (MP sync), so every read is bounds-checked
+    // against buffer_len; a short buffer ends the walk instead of reading on.
+    auto read_fixed = [&](void* val, size_t size) {
+        if (size > (size_t)(buffer_len - offset))
         {
-            val = false;
             offset = buffer_len;
-            return;
+            return false;
         }
-        memcpy(&val, buffer + offset, sizeof(val));
-        offset += sizeof(val);
+        memcpy(val, buffer + offset, size);
+        offset += size;
+        return true;
     };
 
-    // Buffer is peer-supplied (MP sync), so bounds-check the declared length
-    // against buffer_len and clamp to cap; still consume the full on-wire length.
+    auto read_bool = [&](bool& val) {
+        if (!read_fixed(&val, sizeof(val)))
+            val = false;
+    };
+
+    // The declared string length is peer-supplied too: reject one that runs
+    // past buffer_len and clamp to cap; still consume the full on-wire length.
     auto read_string = [&](std::string& str, bool& is_set, uint32_t cap) {
         read_bool(is_set);
         if (!is_set)
             return;
-        if (offset + sizeof(uint32_t) > buffer_len)
-        {
-            offset = buffer_len;
-            return;
-        }
         uint32_t len = 0;
-        memcpy(&len, buffer + offset, sizeof(len));
-        offset += sizeof(len);
+        if (!read_fixed(&len, sizeof(len)))
+            return;
         if (len > (uint32_t)(buffer_len - offset))
         {
             offset = buffer_len;
@@ -288,32 +291,30 @@ void FileInfo::deserialize(const char* buffer, uint16_t buffer_len)
         offset += len;
     };
 
-    memcpy(&is_sha256_set, buffer + offset, sizeof(is_sha256_set));
-    offset += sizeof(is_sha256_set);
+    read_bool(is_sha256_set);
 
-    if (is_sha256_set && offset < buffer_len)
+    if (is_sha256_set)
     {
-        if (!sha256)
-            sha256 = new uint8_t[SHA256_HASH_SIZE];  
-        memcpy(sha256, (const uint8_t *)(buffer + offset), SHA256_HASH_SIZE);
-        offset += SHA256_HASH_SIZE;
+        uint8_t hash[SHA256_HASH_SIZE];
+
+        if (read_fixed(hash, sizeof(hash)))
+        {
+            if (!sha256)
+                sha256 = new uint8_t[SHA256_HASH_SIZE];
+            memcpy(sha256, hash, sizeof(hash));
+        }
+        else
+            is_sha256_set = false;
     }
-    memcpy(&verdict, buffer + offset, sizeof(verdict)); 
-    offset += sizeof(verdict);
-    memcpy(&file_size, buffer + offset, sizeof(file_size)); 
-    offset += sizeof(file_size);
-    memcpy(&direction, buffer + offset, sizeof(direction)); 
-    offset += sizeof(direction);
-    memcpy(&file_id, buffer + offset, sizeof(file_id));
-    offset += sizeof(file_id);
-    memcpy(&file_type_id, buffer + offset, sizeof(file_type_id)); 
-    offset += sizeof(file_type_id);
-    memcpy(&file_state.capture_state, buffer + offset, sizeof(file_state.capture_state)); 
-    offset += sizeof(file_state.capture_state);
-    memcpy(&file_state.sig_state, buffer + offset, sizeof(file_state.sig_state)); 
-    offset += sizeof(file_state.sig_state);
-    memcpy(&policy_id, buffer + offset, sizeof(policy_id));
-    offset += sizeof(policy_id);
+
+    read_fixed(&verdict, sizeof(verdict));
+    read_fixed(&file_size, sizeof(file_size));
+    read_fixed(&direction, sizeof(direction));
+    read_fixed(&file_id, sizeof(file_id));
+    read_fixed(&file_type_id, sizeof(file_type_id));
+    read_fixed(&file_state.capture_state, sizeof(file_state.capture_state));
+    read_fixed(&file_state.sig_state, sizeof(file_state.sig_state));
+    read_fixed(&policy_id, sizeof(policy_id));
     read_string(file_name, file_name_set, FILE_NAME_CAP);
     read_string(url, url_set, FILE_URL_CAP);
     read_string(host_name, host_set, FILE_HOST_CAP);
@@ -1619,6 +1620,33 @@ TEST_CASE ("deserialize rejects string running past buffer_len", "[file_info]")
     FI_TEST info;
     info.deserialize(buf.data(), static_cast<uint16_t>(full - 10));
 
+    CHECK (info.get_url().empty());
+}
+
+TEST_CASE ("deserialize rejects sha256 running past buffer_len", "[file_info]")
+{
+    // a lone is_sha256_set byte: the hash it announces is not on the wire
+    std::vector<char> buf(sizeof(bool), char(1));
+
+    FI_TEST info;
+    info.deserialize(buf.data(), static_cast<uint16_t>(buf.size()));
+
+    CHECK (nullptr == info.get_file_sig_sha256());
+    CHECK (0 == info.get_file_size());
+    CHECK (0 == info.get_file_id());
+    CHECK (0 == info.get_policy_id());
+}
+
+TEST_CASE ("deserialize stops inside the fixed fields", "[file_info]")
+{
+    // is_sha256_set is clear, then the verdict runs one byte short
+    std::vector<char> buf(sizeof(bool) + sizeof(FileVerdict) - 1);
+
+    FI_TEST info;
+    info.deserialize(buf.data(), static_cast<uint16_t>(buf.size()));
+
+    CHECK (0 == info.get_file_size());
+    CHECK (0 == info.get_policy_id());
     CHECK (info.get_url().empty());
 }
 #endif
