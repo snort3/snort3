@@ -144,3 +144,26 @@ void FileEvent::snapshot() const
     get_source();
     get_extracted_name();
 }
+
+//--------------------------------------------------------------------------
+// unit tests
+//--------------------------------------------------------------------------
+
+#ifdef UNIT_TEST
+
+#include "catch/snort_catch.h"
+
+TEST_CASE ("deserialize rejects truncated mp sync message", "[file_mp_event]")
+{
+    // one byte short of the fixed header: nothing may be copied out of it
+    std::string buf(FileMPEvent::fixed_header_len - 1, 'z');
+
+    FileMPEvent event;
+    event.deserialize(buf.data(), static_cast<uint16_t>(buf.size()));
+
+    CHECK (0 == event.get_data_len());
+    CHECK (0 == event.get_timeout());
+    CHECK (0 == event.get_hashkey().file_id);
+}
+
+#endif
