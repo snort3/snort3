@@ -203,8 +203,10 @@ static void ModbusCheckRequestLengths(const modbus_session_data_t* session, cons
 
                 while (bytes_processed < (uint16_t)byte_count)
                 {
-                    /* Check space for sub-request header info */
-                    if ((modbus_payload_len - bytes_processed) <
+                    /* Check space for sub-request header info. The
+                       sub-requests follow the byte count, so the space left
+                       is what byte_count still has, not the whole payload. */
+                    if ((byte_count - bytes_processed) <
                         MODBUS_FILE_RECORD_SUB_REQUEST_SIZE)
                         break;
 
