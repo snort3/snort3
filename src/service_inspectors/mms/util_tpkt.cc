@@ -148,16 +148,21 @@ TpktEncapLayerSearchStateType is_tpkt(Cursor* c, TpktFlowData* tpktfd, bool is_f
     // check for the static parts of the expected header
     if (hdr->version == 0x03 and hdr->reserved == 0x00)
     {
-        // check to see if the reported length fits within the given data
+        // check to see if the reported length fits within the data remaining
+        // at the cursor
         // when it doesn't it most likely means that we have a split message
         // and need to process it differently
-        if (htons(hdr->length) <= c->size())
+        if (htons(hdr->length) <= remaining_bytes)
         {
             // make sure the reported length is long enough to even potentially
             // contain a MMS message
             // otherwise flow through to TPKT_ENCAP_LAYER_SEARCH_STATE__EXIT
             if (htons(hdr->length) >= TPKT_MIN_LEN)
             {
+                // the exit offset is relative to the header being looked at,
+                // which is not necessarily the splitter offset
+                const uint32_t tpkt_offset = c->get_pos();
+
                 if (!c->add_pos(sizeof(TpktHdr)))
                 {
                     return TPKT_ENCAP_LAYER_SEARCH_STATE__EXIT;
@@ -167,13 +172,11 @@ TpktEncapLayerSearchStateType is_tpkt(Cursor* c, TpktFlowData* tpktfd, bool is_f
                 // update the appropriate exit offset tracker
                 if (is_from_client)
                 {
-                    tpktfd->ssn_data.client_exit_offset = tpktfd->ssn_data.client_splitter_offset +
-                        htons(hdr->length);
+                    tpktfd->ssn_data.client_exit_offset = tpkt_offset + htons(hdr->length);
                 }
                 else
                 {
-                    tpktfd->ssn_data.server_exit_offset = tpktfd->ssn_data.server_splitter_offset +
-                        htons(hdr->length);
+                    tpktfd->ssn_data.server_exit_offset = tpkt_offset + htons(hdr->length);
                 }
                 return TPKT_ENCAP_LAYER_SEARCH_STATE__FOUND;
             }
