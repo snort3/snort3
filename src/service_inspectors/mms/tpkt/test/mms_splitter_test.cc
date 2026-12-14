@@ -173,6 +173,42 @@ TEST(mms_splitter_direction, server_data_on_a_client_packet_uses_the_server_buff
     CHECK_EQUAL(0u, ssn.client_packet_len);
 }
 
+// Regression for a reported TPKT length that was checked against the whole
+// buffer instead of the data left at the cursor
+TEST_GROUP(mms_splitter_offsets)
+{
+};
+
+TEST(mms_splitter_offsets, tpkt_length_cannot_push_the_next_offset_past_the_data)
+{
+    SplitterFlow sf;
+    MmsSplitter c2s(true);
+    uint32_t fp = 0;
+
+    // a TPKT header reporting a length that covers every byte scanned so far
+    const uint8_t first[] =
+    {
+        0x03, 0x00, 0x00, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    CHECK_EQUAL(StreamSplitter::SEARCH,
+        c2s.scan(&sf.client_packet, first, sizeof(first), 0, &fp));
+    CHECK_EQUAL(sizeof(first), sf.tpkt_session().client_start_offset);
+
+    // a second header, again reporting a length that covers everything buffered,
+    // this time from an offset part way into the buffer
+    const uint8_t second[] =
+    {
+        0x03, 0x00, 0x00, 0x18, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    CHECK_EQUAL(StreamSplitter::SEARCH,
+        c2s.scan(&sf.client_packet, second, sizeof(second), 0, &fp));
+
+    const TpktSessionData& ssn = sf.tpkt_session();
+    CHECK_EQUAL(sizeof(first) + sizeof(second), ssn.client_packet_len);
+    // the offset the next scan starts from has to stay within the buffered data
+    CHECK(ssn.client_start_offset <= ssn.client_packet_len);
+}
+
 int main(int argc, char** argv)
 {
     return CommandLineTestRunner::RunAllTests(argc, argv);

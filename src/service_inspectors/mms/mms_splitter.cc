@@ -182,7 +182,14 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
 
     Cursor mms_cur = Cursor(tmp_pkt);
 
-    mms_cur.set_pos(cur_pkt_ctx.start_offset);
+    // the message carried over from the last scan has to start within the data
+    // buffered so far, otherwise the cursor would sit outside of the buffer
+    if (!mms_cur.set_pos(cur_pkt_ctx.start_offset))
+    {
+        delete tmp_pkt;
+        tpktfd->reset();
+        return StreamSplitter::ABORT;
+    }
 
     // make the best guess of what the starting layer
     TpktEncapLayerType layer = get_next_tpkt_encap_layer(p->flow, from_client, &mms_cur);
@@ -328,6 +335,7 @@ StreamSplitter::Status MmsSplitter::scan(Packet* p, const uint8_t* data, uint32_
 
                     // update the remaining flowdata
                     cur_pkt_ctx.splitter_offset = 0;
+                    cur_pkt_ctx.start_offset    = 0;
                     cur_pkt_ctx.len             = new_len;
                     cur_pkt_ctx.exit_offset     = 0;
                     update_flow_data(from_client, tpktfd, &cur_pkt_ctx);
