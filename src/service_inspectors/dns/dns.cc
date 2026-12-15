@@ -1224,9 +1224,8 @@ static void ParseDNSResponseMessage(
     }
 }
 
-SfIp DnsResponseIp::get_ip()
+DnsResponseIp::DnsResponseIp(const unsigned char* data, uint16_t type)
 {
-    SfIp ip = {};
     int family = 0;
     switch (type)
     {
@@ -1238,18 +1237,22 @@ SfIp DnsResponseIp::get_ip()
             break;
     }
 
+    // data points into the packet being parsed, which is released before a response that
+    // spans several packets is published, so take the address here
     if (family and data)
         ip.set(data, family);
-
-    return ip;
 }
 
 DnsResponseFqdn::DnsResponseFqdn(const unsigned char* data, uint16_t bytes_unused, const DNSData* dnsSessionData) :
-    data(data), bytes_unused(bytes_unused), dnsSessionData(std::make_shared<DNSData>(*dnsSessionData))
+    dnsSessionData(std::make_shared<DNSData>(*dnsSessionData))
 {
     // Clear cur_fqdn_event in the copied DNSData to prevent nested object chains
     // that cause stack exhaustion during destruction.
     this->dnsSessionData->cur_fqdn_event = DnsResponseFqdn();
+
+    // data points into the packet being parsed, which is released before a response that
+    // spans several packets is published, so read the name here
+    ParseDNSName(data, bytes_unused, this->dnsSessionData.get(), true);
 }
 
 FqdnTtl DnsResponseFqdn::get_fqdn()
@@ -1258,8 +1261,6 @@ FqdnTtl DnsResponseFqdn::get_fqdn()
 
     if (!dnsSessionData)
         return FqdnTtl(dns_name, 0);
-
-    ParseDNSName(data, bytes_unused, dnsSessionData.get(), true);
 
     if (dnsSessionData->curr_txt.name_state == DNS_RESP_STATE_NAME_COMPLETE)
         dnsSessionData->curr_txt.get_dns_name(dns_name);
@@ -1544,6 +1545,24 @@ TEST_CASE("dns counts each retained snapshot once", "[dns]")
 
     s.cur_fqdn_event = DnsResponseFqdn();
     CHECK(s.dynamic_mem_usage() == s.buffer_mem_usage());
+}
+
+TEST_CASE("dns fqdn event keeps the name, not the packet", "[dns]")
+{
+    // answer record name foo.com, as it appears on the wire
+    std::vector<unsigned char> pkt { 3, 'f', 'o', 'o', 3, 'c', 'o', 'm', 0 };
+
+    DNSData s;
+    s.data = pkt;
+    s.bytes_unused = static_cast<uint16_t>(pkt.size());
+
+    DnsResponseFqdn event(pkt.data(), static_cast<uint16_t>(pkt.size()), &s);
+
+    // the rest of the response arrives in a later packet, so this one is recycled before
+    // the event reaches its subscribers
+    memset(pkt.data(), 0xff, pkt.size());
+
+    CHECK(event.get_fqdn().fqdn == "foo.com");
 }
 
 TEST_CASE("dns sync_mem tracks retained memory on the flow", "[dns]")

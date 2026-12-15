@@ -206,8 +206,6 @@ public:
     { return dnsSessionData.get(); }
 
 private:
-    const unsigned char* data = nullptr;
-    uint16_t bytes_unused = 0;
     std::shared_ptr<DNSData> dnsSessionData;
 };
 
@@ -260,15 +258,13 @@ public:
     DnsResponseIp()
     {}
 
-    DnsResponseIp(const unsigned char* data, uint16_t type) :
-        data(data), type(type)
-    {}
+    DnsResponseIp(const unsigned char* data, uint16_t type);
 
-    snort::SfIp get_ip();
+    snort::SfIp get_ip() const
+    { return ip; }
 
 private:
-    const unsigned char* data = nullptr;
-    uint16_t type = 0;
+    snort::SfIp ip = {};
 };
 
 // Flow data class for DNS over TCP
