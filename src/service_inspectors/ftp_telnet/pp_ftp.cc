@@ -44,6 +44,10 @@
 #include "ftpp_return_codes.h"
 #include "pp_telnet.h"
 
+#ifdef UNIT_TEST
+#include "catch/snort_catch.h"
+#endif
+
 using namespace snort;
 
 #ifndef MAXHOSTNAMELEN /* Why doesn't Windows define this? */
@@ -179,7 +183,7 @@ static int getIP1639(
     SfIp* ipRet, uint16_t* portRet
     )
 {
-    char bytes[21];  /* max of 1+5+3 and 1+17+3 */
+    uint8_t bytes[21];  /* max of 1+5+3 and 1+17+3 */
     const char* tok = *ip_start;
     unsigned nBytes = 0;
     bytes[0] = 0;
@@ -2030,3 +2034,23 @@ int check_ftp(FTP_SESSION* ftpssn, Packet* p, int iMode)
 
     return iRet;
 }
+
+#ifdef UNIT_TEST
+
+TEST_CASE("getIP1639 decodes octets above 127", "[ftp]")
+{
+    const char* param = "4,4,192,168,1,200,2,1,200";
+    const char* ip_start = param;
+    SfIp ip;
+    uint16_t port = 0;
+
+    CHECK(getIP1639(&ip_start, param + strlen(param), ")", &ip, &port) == FTPP_SUCCESS);
+
+    SfIp expected;
+    CHECK(expected.set("192.168.1.200") == SFIP_SUCCESS);
+
+    CHECK(ip.equals(expected));
+    CHECK(port == 456);
+}
+
+#endif
