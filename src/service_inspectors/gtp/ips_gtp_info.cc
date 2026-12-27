@@ -113,6 +113,11 @@ IpsOption::EvalStatus GtpInfoOption::eval(Cursor& c, Packet* p)
 
     const GTP_Roptions& ropts = gfd->ropts;
 
+    // the wire version is three bits wide; types[] only has an entry per
+    // supported version
+    if ( ropts.gtp_version > MAX_GTP_VERSION_CODE )
+        return NO_MATCH;
+
     // match the status code
     uint8_t ieType = types[ropts.gtp_version];
 

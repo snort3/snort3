@@ -109,6 +109,11 @@ IpsOption::EvalStatus GtpTypeOption::eval(Cursor&, Packet* p)
 
     GTP_Roptions& ropts = gfd->ropts;
 
+    // the wire version is three bits wide; types[] only has an entry per
+    // supported version
+    if ( ropts.gtp_version > MAX_GTP_VERSION_CODE )
+        return NO_MATCH;
+
     if ( !types[ropts.gtp_version].test(ropts.gtp_type) )
         return NO_MATCH;
 
