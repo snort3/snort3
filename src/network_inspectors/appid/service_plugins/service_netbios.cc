@@ -244,14 +244,16 @@ static int netbios_validate_name_and_decode(const uint8_t** data,
         return -1;
     if (lbl_data->zero)
         return -1;
+    // RFC 1001 4.1 encodes each nibble as 'A' + nibble, so 'P' is the highest
+    // character either half of a name byte can be
     for (i=0; i<(NBNS_NAME_LEN/2); i++)
     {
         int j = 2 * i;
-        if (lbl_data->data[j] < 'A' or lbl_data->data[j] > 'Z')
+        if (lbl_data->data[j] < 'A' or lbl_data->data[j] > 'P')
             return -1;
         name[i] = (uint8_t)(((uint8_t)(lbl_data->data[j] - 'A')) << 4);
         j++;
-        if (lbl_data->data[i] < 'A' or lbl_data->data[i] > 'Z')
+        if (lbl_data->data[j] < 'A' or lbl_data->data[j] > 'P')
             return -1;
         name[i] |= (uint8_t)(lbl_data->data[j] - 'A');
     }
