@@ -143,7 +143,7 @@ static int sip_process_headField(SIPMsg* msg, const char* start, const char* end
     int findex = 0;
     int length = end -start;
     const char* colonIndex, * newStart, * newEnd;
-    char newLength;
+    int newLength;
 
     // If this is folding
     if ((' ' == start[0]) || ('\t' == start[0]))
